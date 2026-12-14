@@ -1,0 +1,660 @@
+'use strict';
+/* =====================================================================
+   TIEFENWERK – Oberfläche
+   ===================================================================== */
+(() => {
+  const $ = s => document.querySelector(s);
+  const view = $('#view');
+  let tab = 'stollen';
+  let lastRev = -1;
+  let lastSave = Date.now();
+  const S = () => G.S;
+
+  /* ---------- Formatierung ---------- */
+  function fmt(n) {
+    n = Math.floor(n || 0);
+    if (n < 10000) return n.toLocaleString('de-DE');
+    const u = [[1e15, 'Brd.'], [1e12, 'Bio.'], [1e9, 'Mrd.'], [1e6, 'Mio.'], [1e3, 'Tsd.']];
+    for (const [v, s] of u) if (n >= v) { const x = n / v; return x.toLocaleString('de-DE', { maximumFractionDigits: x < 100 ? 1 : 0 }) + ' ' + s; }
+    return String(n);
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const dot = it => `<span class="dot ${it.kind}" style="--c:${it.c}"></span>`;
+  const skillName = id => G.SKILLS.find(s => s.id === id).n;
+  const skillIcon = id => G.SKILLS.find(s => s.id === id).icon;
+  function actText(a, du) {
+    if (!a) return du ? 'hast nichts zu tun' : 'hat nichts zu tun';
+    if (a.type === 'mine') return (du ? 'baust ' : 'baut ') + G.ore(a.i).n + ' ab';
+    if (a.type === 'smelt') return 'schmilzt ' + G.item('b' + a.i).name;
+    return (du ? 'schmiedest ' : 'schmiedet ') + G.item('w' + a.i).name;
+  }
+  function lvlText(L) { return L.m ? `99 <span class="small">★${L.m}</span>` : String(L.lvl); }
+  function effText(id) {
+    const L = G.sk(id);
+    const pct = x => '+' + Math.round((x - 1) * 100) + '\u00a0%';
+    switch (id) {
+      case 'bergbau': return `Tempo ${pct(G.bonus(id))} · Doppelte Ausbeute ${Math.round(G.doubleChance() * 100)}\u00a0%`;
+      case 'schuerfen': return `Fundchance ${(G.findChance() * 100).toFixed(2).replace('.', ',')}\u00a0% pro Schlag`;
+      case 'schmelzen': return `Schmelztempo ${pct(G.bonus(id))}`;
+      case 'schmieden': return `Schmiedetempo ${pct(G.bonus(id))}`;
+      case 'handeln': return `Verkaufspreise ${pct(G.bonus(id))}`;
+    }
+    return '';
+  }
+
+  /* ---------- Szene ---------- */
+  function sceneSvg(act) {
+    const type = act ? act.type : 'mine';
+    const i = act ? act.i : 0;
+    const c = G.ore(i).c;
+    let station = '';
+    if (type === 'mine') {
+      const specks = [[262, 130, 9], [290, 116, 7], [306, 146, 10], [276, 162, 8], [252, 160, 5], [318, 128, 5], [292, 172, 6]];
+      station = `
+        <polygon points="232,186 240,130 260,104 296,96 324,114 338,152 334,186" fill="#4b4037" stroke="#2a221c" stroke-width="2"/>
+        <polygon points="246,132 262,110 292,102 278,124" fill="#5d5045"/>
+        <polygon points="300,120 324,118 332,150 312,140" fill="#41372f"/>
+        ${specks.map(([x, y, r]) => `<polygon points="${x - r},${y} ${x - r / 3},${y - r} ${x + r},${y - r / 2} ${x + r / 2},${y + r * .8} ${x - r / 2},${y + r}" fill="${c}" stroke="#0005"/>
+          <circle cx="${x - r / 3}" cy="${y - r / 3}" r="${r / 4}" fill="#fff8"/>`).join('')}`;
+    } else if (type === 'smelt') {
+      station = `
+        <rect x="236" y="70" width="22" height="40" fill="#4a3f36" stroke="#2a221c"/>
+        <path d="M228 186 V100 Q228 88 240 88 H322 Q334 88 334 100 V186 Z" fill="#5a4d42" stroke="#2a221c" stroke-width="2"/>
+        <g stroke="#3d332b" stroke-width="2">
+          <line x1="228" y1="112" x2="334" y2="112"/><line x1="228" y1="136" x2="334" y2="136"/><line x1="228" y1="160" x2="334" y2="160"/>
+          <line x1="262" y1="88" x2="262" y2="112"/><line x1="300" y1="88" x2="300" y2="112"/><line x1="248" y1="160" x2="248" y2="186"/><line x1="314" y1="160" x2="314" y2="186"/>
+        </g>
+        <path d="M256 186 V150 Q281 118 306 150 V186 Z" fill="#1a0c05"/>
+        <path class="flicker" d="M260 186 V152 Q281 124 302 152 V186 Z" fill="url(#fire)"/>
+        <ellipse cx="281" cy="178" rx="16" ry="5" fill="${c}" opacity=".9"/>`;
+    } else {
+      station = `
+        <rect x="262" y="160" width="40" height="26" fill="#3b3b40" stroke="#1d1d20"/>
+        <path d="M236 130 H318 Q330 130 334 142 L300 146 V160 H264 V146 Q244 146 236 130 Z" fill="#55565e" stroke="#1d1d20" stroke-width="2"/>
+        <rect x="262" y="122" width="36" height="9" rx="2" fill="${c}" stroke="#0006"/>
+        <g opacity=".55"><rect class="flicker" x="262" y="122" width="36" height="9" rx="2" fill="#ff8a2a"/></g>`;
+    }
+    let tool;
+    if (type === 'mine') tool = `<path d="M236 92 Q262 112 252 146 Q250 124 232 106 Z" fill="#9aa1a8" stroke="#3a3d40" stroke-width="2"/>`;
+    else if (type === 'smith') tool = `<rect x="232" y="104" width="22" height="28" rx="3" fill="#7d8389" stroke="#33363a" stroke-width="2"/>`;
+    else tool = `<path d="M236 106 L262 104 L264 132 L238 130 Z" fill="#8a8f96" stroke="#3a3d40" stroke-width="2"/>`;
+    return `
+<svg viewBox="0 0 360 190" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <radialGradient id="glow" cx="0.45" cy="0.38" r="0.6">
+      <stop offset="0" stop-color="#ffcf7a" stop-opacity=".45"/>
+      <stop offset=".5" stop-color="#b8661f" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#20160f"/><stop offset="1" stop-color="#2e2117"/></linearGradient>
+    <radialGradient id="fire" cx=".5" cy=".9" r=".9"><stop offset="0" stop-color="#fff2a8"/><stop offset=".4" stop-color="#ff9a2e"/><stop offset="1" stop-color="#c2360f"/></radialGradient>
+  </defs>
+  <rect width="360" height="190" fill="url(#wall)"/>
+  <path d="M0 40 L30 30 L60 46 L96 28 L140 40 L190 26 L240 42 L290 30 L330 44 L360 34 V0 H0 Z" fill="#140d09"/>
+  <path d="M60 46 L66 64 L72 46 Z M190 26 L196 50 L202 30 Z M290 30 L294 46 L299 32 Z" fill="#140d09"/>
+  <path d="M0 120 Q40 100 70 124 Q50 150 0 150 Z" fill="#271b13"/>
+  <path d="M90 60 Q120 50 130 70 Q110 80 90 60 Z M200 50 Q230 44 236 62 Q214 68 200 50 Z" fill="#2a1d14" opacity=".8"/>
+  <rect x="14" y="20" width="14" height="170" fill="#5b3a1e" stroke="#2c1a0c"/>
+  <rect x="0" y="14" width="360" height="12" fill="#6a4423" stroke="#2c1a0c"/>
+  <rect x="345" y="20" width="12" height="170" fill="#5b3a1e" stroke="#2c1a0c"/>
+  <g>
+    <line x1="56" y1="26" x2="56" y2="44" stroke="#3a2a1c" stroke-width="2"/>
+    <rect x="48" y="44" width="16" height="20" rx="3" fill="#2f2a26" stroke="#141110"/>
+    <rect class="flicker" x="51" y="48" width="10" height="12" rx="2" fill="#ffcc66"/>
+    <g opacity=".14"><circle class="flicker" cx="56" cy="54" r="26" fill="#ffb84a"/></g>
+  </g>
+  <rect width="360" height="190" fill="url(#glow)"/>
+  <path d="M0 182 Q90 176 180 182 T360 180 V190 H0 Z" fill="#120c08"/>
+  ${station}
+  <g>
+    <rect x="140" y="158" width="13" height="26" rx="3" fill="#3b2a1f"/>
+    <rect x="165" y="158" width="13" height="26" rx="3" fill="#3b2a1f"/>
+    <rect x="136" y="180" width="20" height="8" rx="3" fill="#24170f"/>
+    <rect x="162" y="180" width="20" height="8" rx="3" fill="#24170f"/>
+    <path d="M128 162 Q126 118 146 110 H174 Q194 118 192 162 Z" fill="#7a4524" stroke="#3a1f0e" stroke-width="2"/>
+    <rect x="128" y="142" width="64" height="8" fill="#2b1a10"/>
+    <rect x="155" y="140" width="12" height="12" rx="2" fill="#e9b64b" stroke="#7a5512"/>
+    <circle cx="160" cy="92" r="20" fill="#e0b088"/>
+    <path d="M138 90 Q138 134 160 144 Q182 134 182 90 Q172 104 160 104 Q148 104 138 90 Z" fill="#c9732e" stroke="#7a4013" stroke-width="1.5"/>
+    <path d="M150 102 Q160 110 170 102" stroke="#7a4013" stroke-width="2" fill="none"/>
+    <circle cx="160" cy="97" r="5" fill="#cf9470"/>
+    <circle cx="153" cy="89" r="2.2" fill="#1c120c"/><circle cx="167" cy="89" r="2.2" fill="#1c120c"/>
+    <path d="M136 84 Q136 62 160 60 Q184 62 184 84 Z" fill="#8a9098" stroke="#3c4046" stroke-width="2"/>
+    <rect x="132" y="81" width="56" height="6" rx="3" fill="#6d737b" stroke="#3c4046"/>
+    <circle cx="160" cy="70" r="6" fill="#ffe08a" stroke="#7a6420"/>
+    <g opacity=".22"><circle class="flicker" cx="160" cy="70" r="13" fill="#ffd45a"/></g>
+  </g>
+  <g class="arm">
+    <rect x="186" y="115" width="62" height="6" rx="3" fill="#7a5130" stroke="#3a240f"/>
+    ${tool}
+    <path d="M152 112 Q172 110 194 114 L194 124 Q172 128 152 126 Z" fill="#7a4524" stroke="#3a1f0e" stroke-width="1.5"/>
+    <circle cx="194" cy="119" r="7" fill="#e0b088" stroke="#a87650"/>
+  </g>
+</svg>`;
+  }
+
+  /* ---------- Ansichten ---------- */
+  function vStollen() {
+    const s = S();
+    const me = s.slots[0];
+    const a = me.act || { type: 'mine', i: 0 };
+    const o = G.ore(a.i);
+    const depth = (a.i + 1) * 40;
+    let h = `
+      <div class="scene ${a.type}" id="scene">
+        ${sceneSvg(me.act)}
+        <div class="tag">${G.layerName(a.i)} · <b>${depth} m</b> · ${esc(o.n)}</div>
+        <div class="zzz">z<small>z</small>z</div>
+      </div>
+      <div class="card status">
+        <div class="row">
+          <div class="grow"><div class="what">Du ${esc(actText(me.act, true))}</div></div>
+          <button class="btn tiny" data-a="pick" data-i="0">Ändern</button>
+        </div>
+        <div class="bar work"><div class="fill" data-p="slot:0"></div></div>
+        <div class="muted" data-k="slotst:0"></div>
+        <div style="margin-top:10px"><button class="btn gold big" data-a="sellall">Zum Händler · <span data-k="sellval"></span> Gold</button></div>
+      </div>`;
+    const tr = G.trans(s.up.transport);
+    if (tr) h += `<div class="card"><div class="row"><div class="grow">🛒 <b>${esc(tr.n)}</b> <span class="muted">· ${tr.amt} Stück</span></div><div class="muted" data-k="trans"></div></div>
+      <div class="bar small trans" style="margin-top:6px"><div class="fill" data-p="trans"></div></div></div>`;
+    if (s.slots.length > 1) {
+      h += `<h2>Gehilfen</h2><div class="card">`;
+      s.slots.forEach((sl, i) => {
+        if (i === 0) return;
+        h += `<div class="item" style="display:block">
+          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="muted">${esc(actText(sl.act))}</span></div>
+          <button class="btn tiny" data-a="pick" data-i="${i}">Ändern</button></div>
+          <div class="bar small work" style="margin:6px 0 3px"><div class="fill" data-p="slot:${i}"></div></div>
+          <div class="muted small" data-k="slotst:${i}"></div></div>`;
+      });
+      h += `</div>`;
+    }
+    h += `<h2>Fähigkeiten</h2><div class="card">`;
+    G.SKILLS.forEach(sk => {
+      h += `<div class="skill">
+        <div class="ic">${sk.icon}</div>
+        <div class="nm">${sk.n}</div>
+        <div class="lv" data-k="lvl:${sk.id}"></div>
+        <div class="sub"><div class="bar"><div class="fill" data-p="xp:${sk.id}"></div></div>
+          <div class="row muted small"><span class="grow" data-k="eff:${sk.id}"></span><span class="num" data-k="xpt:${sk.id}"></span></div></div>
+      </div>`;
+    });
+    h += `</div>`;
+    return h;
+  }
+
+  const KIND_ORDER = { ore: 0, bar: 1, ware: 2 };
+  function vRucksack() {
+    const s = S();
+    const ids = Object.keys(s.inv).sort((a, b) => (KIND_ORDER[G.item(a).kind] - KIND_ORDER[G.item(b).kind]) || (+a.slice(1) - +b.slice(1)));
+    let h = `<div class="card">
+      <div class="row"><div class="grow"><h3>Rucksack</h3><div class="muted"><span data-k="sack"></span> Plätze belegt</div></div>
+      <button class="btn gold" data-a="sellall">Alles verkaufen</button></div>
+      <div class="bar" style="margin-top:8px"><div class="fill" data-p="sack"></div></div>
+      <div class="muted small" style="margin-top:8px">🔒 = behalten. Wird weder bei „Alles verkaufen“ noch vom Transport verkauft.</div></div>`;
+    h += `<div class="card">`;
+    if (!ids.length) h += `<div class="muted">Dein Rucksack ist leer.</div>`;
+    ids.forEach(id => {
+      const it = G.item(id);
+      const k = !!s.keep[id];
+      h += `<div class="item">${dot(it)}
+        <div class="grow"><div>${esc(it.name)} <span class="goldtxt num">× <span data-k="inv:${id}"></span></span></div>
+        <div class="muted small">${fmt(G.sellPrice(id))} Gold pro Stück</div></div>
+        <button class="lock ${k ? 'on' : ''}" data-a="keep" data-id="${id}">${k ? '🔒' : '🔓'}</button>
+        <button class="btn tiny" data-a="sell" data-id="${id}">Verkaufen</button></div>`;
+    });
+    h += `</div>`;
+    const fids = G.FINDS.map(f => f.id).filter(id => s.truhe[id]);
+    h += `<h2>Schatztruhe</h2><div class="card">`;
+    if (!fids.length) h += `<div class="muted">Noch keine Funde. Beim Abbauen findest du ab und zu Edelsteine und Fossilien. Die Truhe hat unbegrenzt Platz.</div>`;
+    fids.forEach(id => {
+      const f = G.FIND_BY[id];
+      h += `<div class="item">${dot({ kind: f.kind, c: f.c || '#d9c7a3' })}
+        <div class="grow"><div>${esc(f.n)} <span class="goldtxt num">× <span data-k="truhe:${id}"></span></span></div>
+        <div class="muted small">${fmt(f.v * G.priceMult())} Gold pro Stück</div></div>
+        <button class="btn tiny" data-a="sellf" data-id="${id}" data-n="1">1 verkaufen</button></div>`;
+    });
+    h += `</div>`;
+    return h;
+  }
+
+  function vHaendler() {
+    const s = S();
+    let h = `<div class="card"><div class="row"><div class="grow"><h3>Händler & Werkstatt</h3>
+      <div class="muted">Hier kaufst du Verbesserungen. Manche kannst du auch selbst schmieden.</div></div></div></div>`;
+    G.shopList().forEach(e => {
+      h += `<div class="card shop"><h3>${esc(e.title)}</h3>
+        <div class="muted small">Jetzt: ${esc(e.cur)}</div>
+        <div class="eff">Nächste Stufe: <b>${esc(e.next)}</b> <span class="muted">– ${esc(e.eff)}</span></div>
+        <div class="btns">`;
+      if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
+      else h += `<button class="btn gold" data-a="buy" data-key="${e.key}" data-cost="${e.price}">Kaufen · ${fmt(e.price)} Gold</button>`;
+      if (e.smith) {
+        const it = G.item(e.smith.id);
+        if (e.smith.req) h += `<span class="req small">⚒️ Schmieden ab ${esc(e.smith.req)}</span>`;
+        else h += `<button class="btn" data-a="smith" data-key="${e.key}" data-need="${e.smith.id}:${e.smith.n}">⚒️ Schmieden · ${e.smith.n}× ${esc(it.name)} <span class="muted">(<span data-k="inv:${e.smith.id}"></span>)</span></button>`;
+      }
+      h += `</div></div>`;
+    });
+    if (s.up.vorarbeiter) {
+      h += `<div class="card shop"><h3>Vorarbeiter Durin</h3>
+        <div class="muted small">Wechselt alle, die gerade das beste Erz abbauen, automatisch auf neue Erze, sobald sie verfügbar sind.</div>
+        <div class="btns" style="margin-top:8px"><button class="btn ${s.autoBest ? 'gold' : 'ghost'}" data-a="foreman">${s.autoBest ? 'Eingeschaltet' : 'Ausgeschaltet'}</button></div></div>`;
+    }
+    return h;
+  }
+
+  function vAuftraege() {
+    const s = S();
+    G.checkOrders();
+    const o = s.orders;
+    let h = `<div class="card"><h3>👑 Aufträge des Zwergenkönigs</h3>
+      <div class="muted">Jeden Tag drei neue Aufträge. Wenn du alle drei erfüllst, gibt es eine Bonustruhe.</div>
+      <div class="muted small" style="margin-top:6px">Neue Aufträge in <span data-k="ordertime"></span></div></div>`;
+    o.list.forEach((x, k) => {
+      const it = G.item(x.id);
+      h += `<div class="card order ${x.done ? 'done' : ''}">
+        <div class="row">${dot(it)}<div class="grow"><b>${x.n}× ${esc(it.name)}</b>
+        <div class="muted small">Belohnung: <span class="goldtxt">${fmt(x.gold)} Gold</span> · ${fmt(x.xp)} EP ${skillName(x.skill)}</div></div></div>`;
+      if (x.done) h += `<div class="check" style="margin-top:8px">✓ Erledigt</div>`;
+      else {
+        const kp = !!s.keep[x.id];
+        h += `<div class="row" style="margin-top:8px"><div class="grow muted">Im Rucksack: <span class="num" data-k="inv:${x.id}"></span> / ${x.n}</div>
+          <button class="lock ${kp ? 'on' : ''}" data-a="keep" data-id="${x.id}">${kp ? '🔒' : '🔓'}</button>
+          <button class="btn gold" data-a="deliver" data-ord="${k}" data-need="${x.id}:${x.n}">Abgeben</button></div>`;
+      }
+      h += `</div>`;
+    });
+    h += `<div class="card">${o.bonus ? '<span class="check">✓ Bonustruhe erhalten!</span>' : '🎁 Bonustruhe: 50 % Extra-Gold und ein sicherer Fund, wenn alle drei erledigt sind.'}</div>
+      <div class="muted small" style="padding:0 4px">Tipp: Stell die Auftragsware mit 🔒 auf „behalten“, damit dein Transport sie nicht verkauft.</div>`;
+    return h;
+  }
+
+  function vBuch() {
+    const s = S();
+    const best = G.bestOre();
+    const maxOre = Math.max(9, best + 1);
+    const cells = [], groups = { Erze: [], Barren: [], Waren: [], Edelsteine: [], Fossilien: [] };
+    for (let i = 0; i <= maxOre; i++) {
+      groups.Erze.push('o' + i);
+      if (!G.ore(i).noBar) { groups.Barren.push('b' + i); groups.Waren.push('w' + i); }
+    }
+    G.FINDS.forEach(f => (f.kind === 'gem' ? groups.Edelsteine : groups.Fossilien).push(f.id));
+    let total = 0, found = 0;
+    let body = '';
+    for (const g in groups) {
+      body += `<h2>${g}</h2><div class="card"><div class="grid">`;
+      groups[g].forEach(id => {
+        total++;
+        const seen = s.seen[id];
+        if (seen) {
+          found++;
+          const isF = id[0] === 'g' || id[0] === 'f';
+          const it = isF ? { name: G.FIND_BY[id].n, kind: G.FIND_BY[id].kind, c: G.FIND_BY[id].c || '#d9c7a3' } : G.item(id);
+          body += `<div class="cell">${dot(it)}<div>${esc(it.name)}</div><div class="muted small">${fmt(seen)}×</div></div>`;
+        } else body += `<div class="cell unk"><div style="font-size:18px">?</div><div>???</div></div>`;
+      });
+      body += `</div></div>`;
+    }
+    const st = s.stats;
+    return `<div class="card"><h3>📖 Sammelbuch</h3><div class="muted">${found} von ${total} entdeckt</div>
+      <div class="bar" style="margin-top:8px"><div class="fill" style="width:${(found / total * 100).toFixed(1)}%"></div></div></div>
+      ${body}
+      <h2>Statistik</h2><div class="card">
+        <div class="stat"><span>Spielzeit (inkl. offline)</span><span class="num">${G.fmtTime(st.played)}</span></div>
+        <div class="stat"><span>Tiefste Sohle</span><span class="num">${G.layerName(best)} (${(best + 1) * 40} m)</span></div>
+        <div class="stat"><span>Erz abgebaut</span><span class="num">${fmt(st.mined)}</span></div>
+        <div class="stat"><span>Gegenstände verkauft</span><span class="num">${fmt(st.sold)}</span></div>
+        <div class="stat"><span>Gold verdient</span><span class="num">${fmt(st.gold)}</span></div>
+        <div class="stat"><span>Funde</span><span class="num">${fmt(st.finds)}</span></div>
+        <div class="stat"><span>Gesamtstufe</span><span class="num">${G.SKILLS.reduce((a, x) => a + G.sk(x.id).lvl + G.sk(x.id).m, 0)}</span></div>
+      </div>`;
+  }
+
+  const SET_INFO = {
+    tempo: ['Spieltempo', 'Faktor für alle Arbeitszeiten. 2 = doppelt so schnell.'],
+    epFaktor: ['EP-Faktor', 'Wie viel EP jede Aktion bringt.'],
+    epBedarf: ['EP-Bedarf', 'Wie viel EP eine Stufe braucht. 2 = Stufen dauern doppelt so lang.'],
+    preisFaktor: ['Verkaufspreise', 'Faktor für alle Preise beim Händler.'],
+    kostenFaktor: ['Kosten Verbesserungen', 'Faktor für die Preise von Spitzhacke, Rucksack usw.'],
+    fundFaktor: ['Fundchance', 'Faktor für Edelsteine & Fossilien.'],
+    offlineBasisH: ['Offline-Grenze (Std)', 'Grundwert ohne Nachtschicht-Verbesserung.'],
+    gehilfenEP: ['EP der Gehilfen', 'Anteil der EP, den Gehilfen bringen. 0,25 = 25 %.'],
+  };
+  function vVerwaltung() {
+    const s = S();
+    let h = `<div class="card"><h3>⚙️ Verwaltung</h3><div class="muted">Einstellungen gelten sofort. Leer lassen = Standardwert.</div></div><div class="card">`;
+    for (const k in G.DEFAULTS) {
+      const v = s.settings[k] != null && s.settings[k] !== '' ? s.settings[k] : '';
+      h += `<div class="set"><label for="set-${k}">${SET_INFO[k][0]}</label>
+        <input id="set-${k}" data-set="${k}" type="number" inputmode="decimal" step="any" min="0" value="${v}" placeholder="${G.DEFAULTS[k]}">
+        <div class="muted small">${SET_INFO[k][1]} Standard: ${String(G.DEFAULTS[k]).replace('.', ',')}</div></div>`;
+    }
+    h += `<div class="row" style="margin-top:10px;gap:8px"><button class="btn gold" data-a="saveset">Speichern</button><button class="btn ghost" data-a="defset">Standardwerte</button></div></div>
+      <h2>Spielstand</h2><div class="card">
+        <div class="muted">Der Spielstand liegt nur auf diesem Gerät. Sichere ihn ab und zu.</div>
+        <div class="row" style="margin:10px 0;gap:8px;flex-wrap:wrap">
+          <button class="btn" data-a="export">Sichern (Code)</button>
+          <button class="btn" data-a="download">Als Datei speichern</button>
+        </div>
+        <textarea id="code" placeholder="Hier erscheint der Sicherungscode – oder füge einen Code zum Wiederherstellen ein."></textarea>
+        <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+          <button class="btn" data-a="copy">Kopieren</button>
+          <button class="btn" data-a="import">Code wiederherstellen</button>
+          <label class="btn">Datei laden<input type="file" id="file" accept=".txt,.json,application/json,text/plain" hidden></label>
+        </div>
+      </div>
+      <h2>Zurücksetzen</h2><div class="card"><div class="muted">Löscht deinen kompletten Fortschritt auf diesem Gerät.</div>
+        <button class="btn" style="margin-top:10px;border-color:#a8402c" data-a="reset">Spiel zurücksetzen</button></div>
+      <div class="muted small" style="text-align:center;margin:16px 0">Tiefenwerk ${G.VERSION}</div>`;
+    return h;
+  }
+
+  const VIEWS = { stollen: vStollen, rucksack: vRucksack, haendler: vHaendler, auftraege: vAuftraege, buch: vBuch, verwaltung: vVerwaltung };
+
+  let lastHtml = '';
+  function render(force) {
+    lastRev = G.rev;
+    const html = VIEWS[tab]();
+    if (!force && html === lastHtml) return;
+    lastHtml = html;
+    const y = window.scrollY;
+    view.innerHTML = html;
+    window.scrollTo(0, y);
+    refresh(true);
+  }
+
+  /* ---------- Laufende Anzeige ---------- */
+  function slotStatus(i) {
+    const sl = S().slots[i];
+    if (!sl) return '';
+    if (sl.block) return '⚠️ ' + sl.block;
+    const d = G.duration(sl.act);
+    const per = d < 1 ? (1 / d).toFixed(1).replace('.', ',') + ' pro Sekunde' : 'alle ' + d.toFixed(1).replace('.', ',') + ' s';
+    return per;
+  }
+  function sellValue() {
+    const s = S(); let g = 0;
+    for (const id in s.inv) if (!s.keep[id]) g += G.sellPrice(id) * s.inv[id];
+    return g;
+  }
+  function untilMidnight() {
+    const n = new Date(), m = new Date(n); m.setHours(24, 0, 0, 0);
+    return G.fmtTime((m - n) / 1000);
+  }
+  function val(k) {
+    const s = S();
+    const [a, b] = k.split(':');
+    switch (a) {
+      case 'gold': return fmt(s.gold);
+      case 'sack': return G.invCount() + ' / ' + G.capacity();
+      case 'inv': return fmt(s.inv[b] || 0);
+      case 'truhe': return fmt(s.truhe[b] || 0);
+      case 'lvl': return 'Stufe ' + lvlText(G.sk(b));
+      case 'xpt': { const L = G.sk(b); return fmt(L.into) + ' / ' + fmt(L.need) + ' EP'; }
+      case 'eff': return effText(b);
+      case 'slotst': return slotStatus(+b);
+      case 'sellval': return fmt(sellValue());
+      case 'trans': { const t = G.trans(s.up.transport); return t ? 'kommt in ' + G.fmtTime(t.iv / G.set('tempo') - s.tT / G.set('tempo')) : ''; }
+      case 'ordertime': return untilMidnight();
+    }
+    return '';
+  }
+  function pct(k) {
+    const s = S();
+    const [a, b] = k.split(':');
+    switch (a) {
+      case 'sack': return G.invCount() / G.capacity();
+      case 'xp': return G.sk(b).pct;
+      case 'slot': { const sl = s.slots[+b]; if (!sl || !sl.act || sl.block) return sl && sl.block === 'Rucksack voll' ? 1 : 0; return sl.prog / G.duration(sl.act); }
+      case 'trans': { const t = G.trans(s.up.transport); return t ? s.tT / t.iv : 0; }
+    }
+    return 0;
+  }
+  function refresh(instant) {
+    const s = S();
+    document.querySelectorAll('[data-k]').forEach(el => {
+      const v = val(el.dataset.k);
+      if (el.dataset.k.startsWith('lvl:')) { if (el.innerHTML !== v) el.innerHTML = v; }
+      else if (el.textContent !== v) el.textContent = v;
+    });
+    document.querySelectorAll('[data-p]').forEach(el => {
+      const p = Math.max(0, Math.min(1, pct(el.dataset.p))) * 100;
+      const old = parseFloat(el.style.width) || 0;
+      if (instant || p < old - 0.5) { el.style.transition = 'none'; el.style.width = p + '%'; void el.offsetWidth; el.style.transition = ''; }
+      else el.style.width = p + '%';
+    });
+    document.querySelectorAll('[data-cost]').forEach(el => el.classList.toggle('cant', s.gold < +el.dataset.cost));
+    document.querySelectorAll('[data-need]').forEach(el => { const [id, n] = el.dataset.need.split(':'); el.classList.toggle('cant', (s.inv[id] || 0) < +n); });
+    const sc = $('#scene');
+    if (sc) sc.classList.toggle('idle', !!s.slots[0].block);
+  }
+
+  /* ---------- Hinweise ---------- */
+  function toast(html, cls = '') {
+    const t = document.createElement('div');
+    t.className = 'toast ' + cls; t.innerHTML = html;
+    const box = $('#toasts');
+    box.appendChild(t);
+    while (box.children.length > 4) box.firstChild.remove();
+    setTimeout(() => t.remove(), 3100);
+  }
+  function banner(icon, title, sub) {
+    const b = $('#banner');
+    b.innerHTML = `<div class="lvup"><div class="ic">${icon}</div><div class="big">${title}</div><div class="muted">${sub || ''}</div></div>`;
+    clearTimeout(banner.t); banner.t = setTimeout(() => (b.innerHTML = ''), 2700);
+    if (navigator.vibrate) navigator.vibrate(40);
+  }
+  function unlocksAt(skill, L) {
+    const out = [];
+    for (let i = 0; i < 40; i++) {
+      const o = G.ore(i);
+      if (o.lvl !== L.lvl || (o.m || 0) !== (L.lvl === 99 ? L.m : 0)) continue;
+      if (skill === 'bergbau') out.push(o.n + (G.S.up.lampe < o.lamp ? ' (braucht Lampe)' : ''));
+      if (skill === 'schmelzen' && !o.noBar) out.push(o.bar);
+      if (skill === 'schmieden' && !o.noBar) out.push(o.ware);
+    }
+    return out;
+  }
+  G.hooks.levelUp = (skill, L) => {
+    const sub = L.m ? 'Meisterstufe ' + L.m : '';
+    banner(skillIcon(skill), `${skillName(skill)} ${L.m ? '99 ★' + L.m : 'Stufe ' + L.lvl}!`, sub);
+    const u = unlocksAt(skill, L);
+    if (u.length) setTimeout(() => toast('✨ Neu freigeschaltet: <b>' + esc(u.join(', ')) + '</b>'), 600);
+  };
+  G.hooks.find = f => toast(`${dot({ kind: f.kind, c: f.c || '#d9c7a3' })} Fund: <b>${esc(f.n)}</b>!`, 'find');
+  G.hooks.sold = g => toast(`+${fmt(g)} Gold`, 'gold');
+  G.hooks.order = (o, extra) => {
+    toast(`👑 Auftrag erfüllt: +${fmt(o.gold)} Gold`, 'gold');
+    if (extra) setTimeout(() => banner('🎁', 'Bonustruhe!', `+${fmt(extra.gold)} Gold${extra.find ? ' · ' + esc(extra.find.n) : ''}`), 500);
+  };
+  let lastFloat = 0;
+  G.hooks.gain = (slot, id, n) => {
+    if (slot !== 0 || tab !== 'stollen' || document.hidden) return;
+    const sc = $('#scene'); if (!sc) return;
+    const now = Date.now(); if (now - lastFloat < 300) return; lastFloat = now;
+    const it = G.item(id);
+    const f = document.createElement('div');
+    f.className = 'floater';
+    f.style.left = '64%'; f.style.top = '40%'; f.style.color = it.c;
+    f.textContent = '+' + n + ' ' + it.name;
+    sc.appendChild(f); setTimeout(() => f.remove(), 1400);
+    for (let k = 0; k < 6; k++) {
+      const sp = document.createElement('div');
+      sp.className = 'spark';
+      sp.style.left = '66%'; sp.style.top = '76%';
+      sp.style.setProperty('--dx', (Math.random() * 50 - 25) + 'px');
+      sp.style.setProperty('--dy', (-Math.random() * 40 - 5) + 'px');
+      sc.appendChild(sp); setTimeout(() => sp.remove(), 520);
+    }
+  };
+
+  /* ---------- Modal ---------- */
+  function openModal(html) { $('#sheet').innerHTML = html; $('#modal').classList.remove('hidden'); $('#sheet').scrollTop = 0; }
+  function closeModal() { $('#modal').classList.add('hidden'); }
+  $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+
+  function pickModal(idx) {
+    const s = S(), sl = s.slots[idx];
+    const best = G.bestOre();
+    const cur = sl.act || {};
+    const opt = (type, i, title, sub, it) => {
+      const r = G.actReq({ type, i });
+      const on = cur.type === type && cur.i === i;
+      return `<div class="opt ${on ? 'on' : ''} ${r ? 'locked' : ''}" data-a="assign" data-slot="${idx}" data-type="${type}" data-i="${i}">
+        ${dot(it)}<div class="grow"><div>${esc(title)}</div><div class="muted small">${r ? '🔒 ' + esc(r) : esc(sub)}</div></div>${on ? '✓' : ''}</div>`;
+    };
+    let h = `<div class="sheethead"><h2>${idx === 0 ? 'Was machst du?' : esc(sl.name) + ' soll …'}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>`;
+    h += `<h3 style="margin:10px 4px">⛏️ Bergbau</h3>`;
+    for (let i = 0; i <= best + 2; i++) {
+      const o = G.ore(i), it = G.item('o' + i);
+      h += opt('mine', i, o.n + ' abbauen', `${G.layerName(i)} · ${String(o.xp).replace('.', ',')} EP · ${fmt(G.sellPrice('o' + i))} Gold`, it);
+    }
+    h += `<h3 style="margin:14px 4px 6px">🔥 Schmelzen</h3>`;
+    for (let i = 0; i <= best + 1; i++) {
+      if (G.ore(i).noBar) continue;
+      const it = G.item('b' + i);
+      const inp = Object.entries(it.inp).map(([k, n]) => n + '× ' + G.item(k).name).join(' + ');
+      h += opt('smelt', i, it.name, `${inp} · ${fmt(it.xp)} EP · ${fmt(G.sellPrice('b' + i))} Gold`, it);
+    }
+    h += `<h3 style="margin:14px 4px 6px">⚒️ Schmieden</h3>`;
+    for (let i = 0; i <= best + 1; i++) {
+      if (G.ore(i).noBar) continue;
+      const it = G.item('w' + i);
+      const inp = Object.entries(it.inp).map(([k, n]) => n + '× ' + G.item(k).name).join(' + ');
+      h += opt('smith', i, it.name, `${inp} · ${fmt(it.xp)} EP · ${fmt(G.sellPrice('w' + i))} Gold`, it);
+    }
+    h += `<div class="muted small" style="margin:12px 4px 0">Schmelzen und Schmieden nehmen das Material aus dem Rucksack. Stell es mit 🔒 auf „behalten“, damit es nicht verkauft wird.</div>`;
+    openModal(h);
+  }
+
+  function reportModal(r) {
+    const s = S();
+    let h = `<h2>Während du weg warst …</h2>
+      <div class="muted">Du warst ${G.fmtTime(r.elapsed)} weg.${r.capped ? ` Gezählt werden höchstens ${G.offlineCapH()} Std (Offline-Grenze).` : ''}</div>`;
+    if (r.stuckAt != null) h += `<div class="card" style="margin-top:10px;border-color:#a8402c">⚠️ Nach ${G.fmtTime(r.stuckAt)} war ${s.up.transport ? 'nichts mehr zu tun' : 'dein Rucksack voll'} – danach stand die Arbeit still.</div>`;
+    h += `<div class="card" style="margin-top:10px">`;
+    let any = false;
+    G.SKILLS.forEach(sk => {
+      const x = r.xp[sk.id]; if (!x) return; any = true;
+      const lv = r.lv[sk.id];
+      h += `<div class="stat"><span>${sk.icon} ${sk.n}</span><span class="num">+${fmt(x)} EP${lv ? ` · <b class="goldtxt">${lvlText(lv.from)} → ${lvlText(lv.to)}</b>` : ''}</span></div>`;
+    });
+    if (!any) h += `<div class="muted">Keine EP gesammelt.</div>`;
+    h += `</div>`;
+    const items = Object.entries(r.items);
+    if (items.length) {
+      h += `<div class="card">`;
+      items.forEach(([id, n]) => { const it = G.item(id); h += `<div class="stat"><span>${dot(it)} ${esc(it.name)}</span><span class="num">+${fmt(n)}</span></div>`; });
+      h += `</div>`;
+    }
+    if (r.gold > 0) h += `<div class="card"><div class="stat"><span>🛒 Transport hat verkauft für</span><span class="goldtxt num">${fmt(r.gold)} Gold</span></div></div>`;
+    const finds = Object.entries(r.finds);
+    if (finds.length) {
+      h += `<div class="card">`;
+      finds.forEach(([id, n]) => { const f = G.FIND_BY[id]; h += `<div class="stat"><span>${dot({ kind: f.kind, c: f.c || '#d9c7a3' })} ${esc(f.n)}</span><span class="num">+${n}</span></div>`; });
+      h += `</div>`;
+    }
+    h += `<button class="btn gold big" data-a="close">Weiter graben</button>`;
+    openModal(h);
+  }
+
+  function introModal() {
+    openModal(`<h2>Willkommen im Tiefenwerk</h2>
+      <p>Du bist ein junger Zwerg mit einem eigenen Stollen. Der Berg ist tief – sehr tief.</p>
+      <div class="card">
+        <div class="stat"><span>⛏️ Du baust automatisch ab, was du auswählst.</span></div>
+        <div class="stat"><span>🎒 Ist der Rucksack voll, stoppt die Arbeit. Dann geh zum Händler.</span></div>
+        <div class="stat"><span>⚒️ Mit Gold kaufst du bessere Werkzeuge, Lampen und Helfer.</span></div>
+        <div class="stat"><span>🌙 Auch wenn die App zu ist, wird weitergegraben – bis zur Offline-Grenze.</span></div>
+      </div>
+      <button class="btn gold big" data-a="close">Ab in den Stollen</button>`);
+  }
+
+  /* ---------- Aktionen ---------- */
+  function download(name, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function action(b) {
+    const s = S(), d = b.dataset;
+    switch (d.a) {
+      case 'close': closeModal(); break;
+      case 'pick': pickModal(+d.i); break;
+      case 'assign': {
+        const act = { type: d.type, i: +d.i };
+        const r = G.actReq(act);
+        if (r) { toast('🔒 ' + esc(r)); return; }
+        G.assign(+d.slot, act); closeModal(); break;
+      }
+      case 'sellall': { const g = G.sellAll(); if (!g) toast('Nichts zu verkaufen'); break; }
+      case 'sell': { const n = s.inv[d.id] || 0; const g = G.sell(d.id, n); if (g) G.hooks.sold(g); break; }
+      case 'keep': s.keep[d.id] = !s.keep[d.id]; if (!s.keep[d.id]) delete s.keep[d.id]; G.bump(); break;
+      case 'sellf': G.sellFind(d.id, +d.n); break;
+      case 'buy': { const r = G.buy(d.key); if (r) toast(esc(r)); else toast('✔ Gekauft!', 'gold'); break; }
+      case 'smith': { const r = G.buy(d.key, true); if (r) toast(esc(r)); else toast('⚒️ Geschmiedet!', 'gold'); break; }
+      case 'foreman': s.autoBest = !s.autoBest; G.bump(); break;
+      case 'deliver': if (!G.deliver(+d.ord)) toast('Noch nicht genug im Rucksack'); break;
+      case 'saveset':
+        document.querySelectorAll('[data-set]').forEach(inp => {
+          const v = inp.value.trim().replace(',', '.');
+          if (v === '' || isNaN(+v)) delete s.settings[inp.dataset.set]; else s.settings[inp.dataset.set] = +v;
+        });
+        G.save(); G.bump(); render(true); toast('Gespeichert'); break;
+      case 'defset': s.settings = {}; G.save(); G.bump(); render(true); toast('Standardwerte gesetzt'); break;
+      case 'export': $('#code').value = G.exportCode(); toast('Code erstellt'); break;
+      case 'copy': {
+        const t = $('#code').value || G.exportCode(); $('#code').value = t;
+        (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Kopiert'), () => { $('#code').select(); document.execCommand('copy'); toast('Kopiert'); });
+        break;
+      }
+      case 'download': download('Tiefenwerk-Spielstand-' + G.todayStr() + '.txt', G.exportCode()); break;
+      case 'import':
+        try { G.importCode($('#code').value); render(true); toast('Spielstand geladen'); } catch (e) { toast('⚠️ Ungültiger Code'); }
+        break;
+      case 'reset':
+        if (confirm('Wirklich den kompletten Fortschritt löschen?') && confirm('Ganz sicher? Das lässt sich nicht rückgängig machen.')) { G.reset(); render(true); toast('Neues Spiel gestartet'); }
+        break;
+    }
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-a]');
+    if (b) action(b);
+  });
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'file' || !e.target.files[0]) return;
+    const fr = new FileReader();
+    fr.onload = () => { try { G.importCode(fr.result); render(true); toast('Spielstand geladen'); } catch (err) { toast('⚠️ Ungültige Datei'); } };
+    fr.readAsText(e.target.files[0]);
+    e.target.value = '';
+  });
+  document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
+    tab = b.dataset.tab;
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+    window.scrollTo(0, 0);
+    render(true);
+  }));
+
+  /* ---------- Start & Schleife ---------- */
+  G.init();
+  const first = G.update();
+  render(true);
+  if (!S().intro) { S().intro = true; introModal(); }
+  else if (first && first.elapsed >= 60) reportModal(first);
+
+  function loop() {
+    const r = G.update();
+    if (r && r.elapsed >= 60) reportModal(r);
+    if (G.rev !== lastRev && tab !== 'verwaltung') render();
+    refresh(false);
+    if (Date.now() - lastSave > 10000) { G.save(); lastSave = Date.now(); }
+  }
+  setInterval(loop, 250);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) G.save(); else loop(); });
+  window.addEventListener('pagehide', () => G.save());
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

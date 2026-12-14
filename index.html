@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tiefenwerk">
+<meta name="theme-color" content="#17120e">
+<title>Tiefenwerk</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand">Tiefenwerk</div>
+  <div class="gold"><span class="coin"></span><span data-k="gold">0</span></div>
+  <div class="sackmini">
+    <div class="sacklabel">🎒 <span data-k="sack">0 / 20</span></div>
+    <div class="bar small"><div class="fill" data-p="sack"></div></div>
+  </div>
+</header>
+
+<main id="view"></main>
+
+<nav id="tabs">
+  <button data-tab="stollen" class="on"><span>⛏️</span>Stollen</button>
+  <button data-tab="rucksack"><span>🎒</span>Rucksack</button>
+  <button data-tab="haendler"><span>⚒️</span>Händler</button>
+  <button data-tab="auftraege"><span>👑</span>Aufträge</button>
+  <button data-tab="buch"><span>📖</span>Buch</button>
+  <button data-tab="verwaltung"><span>⚙️</span>Verwaltung</button>
+</nav>
+
+<div id="toasts"></div>
+<div id="banner"></div>
+<div id="modal" class="hidden"><div class="sheet" id="sheet"></div></div>
+
+<script src="game.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
