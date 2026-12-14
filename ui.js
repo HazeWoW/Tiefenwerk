@@ -161,7 +161,8 @@
       </div>`;
     const tr = G.trans(s.up.transport);
     if (tr) h += `<div class="card"><div class="row"><div class="grow">🛒 <b>${esc(tr.n)}</b> <span class="muted">· 1 Stück alle <span data-k="transper"></span></span></div><div class="muted small" data-k="trans"></div></div>
-      <div class="track"><div class="cart" data-cart="1">🛒</div></div></div>`;
+      <div class="track"><div class="cart" data-cart="1">🛒</div></div>
+      <button class="btn tiny ${s.autoSell ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="autosell">Automatisch verkaufen: ${s.autoSell ? 'An' : 'Aus'}</button></div>`;
     if (s.slots.length > 1) {
       h += `<h2>Gehilfen</h2><div class="card">`;
       s.slots.forEach((sl, i) => {
@@ -263,6 +264,11 @@
         }
         h += `</div></div>`;
       });
+      if (sec === 'handel' && s.up.transport) {
+        h += `<div class="card shop"><h3>Automatischer Verkauf</h3>
+          <div class="muted small">Schaltet deinen Transport ein oder aus. Ausgeschaltet bleibt er stehen – auch während die App zu ist.</div>
+          <div class="btns" style="margin-top:8px"><button class="btn ${s.autoSell ? 'gold' : 'ghost'}" data-a="autosell">${s.autoSell ? 'Eingeschaltet' : 'Ausgeschaltet'}</button></div></div>`;
+      }
       if (sec === 'handel' && s.up.vorarbeiter) {
         h += `<div class="card shop"><h3>Vorarbeiter Durin</h3>
           <div class="muted small">Wechselt alle, die gerade das beste Erz abbauen, automatisch auf neue Erze, sobald sie verfügbar sind.</div>
@@ -435,7 +441,7 @@
       case 'tripbtn': return s.trip ? (tripInfo().back ? '🚶 Auf dem Rückweg …' : '🚶 Unterwegs zum Händler …') : 'Zum Händler gehen · ' + fmt(sellValue()) + ' Gold';
       case 'walk': return G.fmtTime(G.walkTime());
       case 'transper': { const p = G.transPer() / G.set('tempo'); return p < 10 ? p.toFixed(1).replace('.', ',') + ' s' : G.fmtTime(p); }
-      case 'trans': { const p = G.transPer(); if (!p) return ''; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
+      case 'trans': { const p = G.transPer(); if (!p) return ''; if (!s.autoSell) return '⏸ Pausiert'; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
       case 'ordertime': return untilMidnight();
     }
     return '';
@@ -658,6 +664,7 @@
       case 'buy': { const r = G.buy(d.key); if (r) toast(esc(r)); else toast('✔ Gekauft!', 'gold'); break; }
       case 'smith': { const r = G.buy(d.key, true); if (r) toast(esc(r)); else toast('⚒️ Geschmiedet!', 'gold'); break; }
       case 'foreman': s.autoBest = !s.autoBest; G.bump(); break;
+      case 'autosell': s.autoSell = !s.autoSell; G.bump(); toast(s.autoSell ? '🛒 Automatischer Verkauf an' : '⏸ Automatischer Verkauf aus'); break;
       case 'deliver': if (!G.deliver(+d.ord)) toast('Noch nicht genug im Rucksack'); break;
       case 'saveset':
         document.querySelectorAll('[data-set]').forEach(inp => {
