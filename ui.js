@@ -151,14 +151,15 @@
       </div>
       <div class="card status">
         <div class="row">
-          <div class="grow"><div class="what">Du ${esc(actText(me.act, true))}</div></div>
-          <button class="btn tiny" data-a="pick" data-i="0">Ändern</button>
+          <div class="grow"><div class="what">Du ${esc(actText(me.act, true))}</div>${G.qActive() ? `<div class="muted small">📋 Schichtplan · Eintrag ${s.qIdx + 1} von ${s.queue.length}</div>` : ''}</div>
+          ${G.qActive() ? '' : '<button class="btn tiny" data-a="pick" data-i="0">Ändern</button>'}
         </div>
         <div class="bar work"><div class="fill" data-p="slot:0"></div></div>
         <div class="muted" data-k="slotst:0"></div>
         <div style="margin-top:10px"><button class="btn gold big" data-a="sellall" data-trip="1"><span data-k="tripbtn"></span></button></div>
         <div class="muted small" style="margin-top:6px">Der Weg zum Händler und zurück dauert <span data-k="walk"></span>. In der Zeit gräbst du nicht.</div>
       </div>`;
+    if (G.researched('schichtplan')) h += queueCard();
     const tr = G.trans(s.up.transport);
     if (tr) h += `<div class="card"><div class="row"><div class="grow">🛒 <b>${esc(tr.n)}</b> <span class="muted">· 1 Stück alle <span data-k="transper"></span></span></div><div class="muted small" data-k="trans"></div></div>
       <div class="track"><div class="cart" data-cart="1">🛒</div></div>
@@ -167,14 +168,18 @@
       h += `<h2>Gehilfen</h2><div class="card">`;
       s.slots.forEach((sl, i) => {
         if (i === 0) return;
+        const lv = G.researched('lagerverwalter');
+        const mg = lv && sl.managed;
         h += `<div class="item" style="display:block">
-          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="muted">${esc(actText(sl.act))}</span></div>
-          <button class="btn tiny" data-a="pick" data-i="${i}">Ändern</button></div>
+          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="muted">${esc(actText(sl.act))}</span>${mg ? '<div class="muted small">📋 vom Lagerverwalter eingeteilt</div>' : ''}</div>
+          ${lv ? `<button class="lock ${mg ? 'on' : ''}" data-a="managed" data-i="${i}">📋</button>` : ''}
+          ${mg ? '' : `<button class="btn tiny" data-a="pick" data-i="${i}">Ändern</button>`}</div>
           <div class="bar small work" style="margin:6px 0 3px"><div class="fill" data-p="slot:${i}"></div></div>
           <div class="muted small" data-k="slotst:${i}"></div></div>`;
       });
       h += `</div>`;
     }
+    if (G.researched('lagerverwalter')) h += goalCard();
     h += `<h2>Fähigkeiten</h2><div class="card">`;
     G.SKILLS.forEach(sk => {
       h += `<div class="skill">
@@ -253,10 +258,23 @@
       if (!open) return;
       es.forEach(e => {
         if (e.maxed) {
-          h += `<div class="card shop ${e.small ? 'smallup' : ''}"><div class="row"><div class="grow"><h3>${esc(e.title)}</h3><div class="muted small">${esc(e.d || e.cur)}</div></div><span class="check">✓ ${e.small ? esc(e.cur) : 'Max.'}</span></div></div>`;
+          h += `<div class="card shop ${e.small ? 'smallup' : ''}"><div class="row"><div class="grow"><h3>${esc(e.title)}</h3><div class="muted small">${esc(e.d || e.cur)}</div></div><span class="check">✓ ${e.small || e.research ? esc(e.cur) : 'Max.'}</span></div></div>`;
           return;
         }
-        const need = [['__gold', e.price]].concat(e.mats);
+        if (e.research) {
+          h += `<div class="card shop"><div class="row"><div class="grow"><h3>${esc(e.title)}</h3></div><span class="muted small">${esc(e.cur)}</span></div>
+            <div class="eff muted small">${esc(e.d)}</div>`;
+          if (e.running) h += `<div class="bar" style="margin:6px 0 4px"><div class="fill" data-p="research"></div></div><div class="muted small">📜 Forschung läuft · noch <span data-k="research"></span></div></div>`;
+          else {
+            if (e.mats.length && !e.req) h += `<div class="mats">${matHtml(e.mats)}</div>`;
+            h += `<div class="btns">`;
+            if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
+            else if (e.busy) h += `<span class="muted small">Es läuft schon eine andere Forschung.</span>`;
+            else h += `<button class="btn gold" data-a="buy" data-key="${e.key}" data-cost="${e.price}" data-need="${e.mats.map(m => m.join(':')).join(',')}">Erforschen · ${fmt(e.price)} Gold</button>`;
+            h += `</div></div>`;
+          }
+          return;
+        }
         h += `<div class="card shop ${e.small ? 'smallup' : ''}">
           <div class="row"><div class="grow"><h3>${esc(e.title)}</h3></div><span class="muted small">${esc(e.small ? e.cur : '')}</span></div>
           ${e.small ? '' : `<div class="muted small">Jetzt: ${esc(e.cur)}</div>`}
@@ -479,6 +497,9 @@
       case 'trans': { const p = G.transPer(); if (!p) return ''; if (!s.autoSell) return '⏸ Pausiert'; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
       case 'ordertime': return untilMidnight();
       case 'rate': return rateText(b);
+      case 'research': { const c = s.research.cur; return c ? G.fmtTime((c.dur - c.t) / G.set('tempo')) : ''; }
+      case 'q': return qProg(+b);
+      case 'goalt': { const g = s.goals[+b]; return g ? fmt(s.inv[g.id] || 0) + ' / ' + fmt(g.n) : ''; }
       case 'buyable': { const n = buyCache[b] || 0; return n ? n + ' kaufbar' : ''; }
     }
     return '';
@@ -490,6 +511,8 @@
       case 'sack': return G.invCount() / G.capacity();
       case 'xp': return G.sk(b).pct;
       case 'mast': return G.levelOf((s.mast && s.mast[b]) || 0).pct;
+      case 'research': { const c = s.research.cur; return c ? c.t / c.dur : 0; }
+      case 'goal': { const g = s.goals[+b]; return g ? (s.inv[g.id] || 0) / g.n : 0; }
       case 'slot': {
         const sl = s.slots[+b];
         if (+b === 0 && s.trip) { const t = tripInfo(); return t.back ? 1 - t.p : t.p; }
@@ -500,7 +523,7 @@
   }
   let buyCache = {};
   function canBuy(e, s) {
-    if (e.maxed) return false;
+    if (e.maxed || e.running || e.busy) return false;
     const smithOk = e.smith && !e.smith.req && (s.inv[e.smith.id] || 0) >= e.smith.n;
     const buyOk = !e.req && s.gold >= e.price && e.mats.every(([id, n]) => (s.inv[id] || 0) >= n);
     return buyOk || smithOk;
@@ -579,6 +602,10 @@
     const u = unlocksAt(skill, L);
     if (u.length) setTimeout(() => toast('✨ Neu freigeschaltet: <b>' + esc(u.join(', ')) + '</b>'), 600);
   };
+  G.hooks.research = k => {
+    const r = G.RESEARCH.find(x => x.key === k);
+    banner('📜', `${esc(r.n)} erforscht!`, 'Neue Funktion freigeschaltet');
+  };
   G.hooks.mastery = (id, L) => {
     banner('🏅', `${esc(G.item(id).name)}: Meisterschaft ${L}!`, 'Meilenstein erreicht');
   };
@@ -614,7 +641,7 @@
   function closeModal() { $('#modal').classList.add('hidden'); }
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 
-  function pickModal(idx) {
+  function pickModal(idx, forQueue) {
     const s = S(), sl = s.slots[idx];
     const best = G.bestOre();
     const cur = sl.act || {};
@@ -637,10 +664,10 @@
           info = `<span class="${space ? 'good' : 'bad'}">Platz für ${fmt(space)}</span> · ca. ${(60 / d * (1 + G.doubleChance('o' + i))).toFixed(1).replace('.', ',')}/min · ${secs(d)} pro Schlag`;
         } else info = possible(it) + ` · ${secs(d)} pro Stück`;
       }
-      return `<div class="opt ${on ? 'on' : ''} ${r ? 'locked' : ''}" data-a="assign" data-slot="${idx}" data-type="${type}" data-i="${i}">
+      return `<div class="opt ${on ? 'on' : ''} ${r ? 'locked' : ''}" data-a="${forQueue ? 'qpick' : 'assign'}" data-slot="${idx}" data-type="${type}" data-i="${i}">
         ${dot(it)}<div class="grow"><div>${esc(title)}</div><div class="muted small">${r ? '🔒 ' + esc(r) : esc(sub)}</div>${info ? `<div class="small poss">${info}</div>` : ''}${r ? '' : mastBar(type, i)}</div>${on ? '✓' : ''}</div>`;
     };
-    let h = `<div class="sheethead"><h2>${idx === 0 ? 'Was machst du?' : esc(sl.name) + ' soll …'}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>`;
+    let h = `<div class="sheethead"><h2>${forQueue ? 'Neuer Eintrag' : idx === 0 ? 'Was machst du?' : esc(sl.name) + ' soll …'}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>`;
     h += `<h3 style="margin:10px 4px">⛏️ Bergbau</h3>`;
     for (let i = 0; i <= best + 2; i++) {
       const o = G.ore(i), it = G.item('o' + i);
@@ -696,6 +723,96 @@
     });
     openModal(h);
   }
+  /* ---------- Schichtplan ---------- */
+  const MODE_TXT = (e) => e.mode === 'n' ? fmt(e.n) + ' Stück' : e.mode === 't' ? e.n + ' min' : (e.type === 'mine' ? 'bis Rucksack voll' : 'bis Material leer');
+  function entryName(e) {
+    if (e.type === 'mine') return G.ore(e.i).n + ' abbauen';
+    return G.item((e.type === 'smelt' ? 'b' : 'w') + e.i).name + (e.type === 'smelt' ? ' schmelzen' : ' schmieden');
+  }
+  function qProg(k) {
+    const s = S(), e = s.queue[k]; if (!e) return '';
+    if (k < s.qIdx) return '✓ fertig';
+    if (k > s.qIdx) return 'wartet';
+    if (e.mode === 'n') return fmt(e.cnt) + ' / ' + fmt(e.n);
+    if (e.mode === 't') return G.fmtTime(e.sec) + ' / ' + e.n + ' min';
+    return 'läuft';
+  }
+  function queueCard() {
+    const s = S(), max = G.qSlots();
+    let h = `<h2>📋 Schichtplan</h2><div class="card">`;
+    if (!s.queue.length) h += `<div class="muted small">Noch leer. Leg fest, was du nacheinander machen sollst – z. B. 50× Kupfer abbauen, dann 10 min Kupferbarren schmelzen.</div>`;
+    s.queue.forEach((e, k) => {
+      const it = G.item((e.type === 'mine' ? 'o' : e.type === 'smelt' ? 'b' : 'w') + e.i);
+      h += `<div class="qrow ${k === s.qIdx ? 'on' : ''}">
+        <span class="qn">${k + 1}</span>${dot(it)}
+        <div class="grow"><div>${esc(entryName(e))}</div><div class="muted small">${esc(MODE_TXT(e))} · <span data-k="q:${k}"></span></div></div>
+        <button class="lock" data-a="qup" data-q="${k}">▲</button><button class="lock" data-a="qdown" data-q="${k}">▼</button><button class="lock" data-a="qdel" data-q="${k}">✕</button></div>`;
+    });
+    h += `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+      ${s.queue.length < max ? `<button class="btn" data-a="qnew">+ Eintrag (${s.queue.length}/${max})</button>` : `<span class="muted small">Plan voll (${max}/${max}). Mehr Plätze beim Händler.</span>`}
+      ${s.queue.length ? '<button class="btn ghost" data-a="qreset">↺ Von vorn</button>' : ''}</div>
+      <div class="muted small" style="margin-top:8px">Ist ein Eintrag fertig oder blockiert (z. B. Rucksack voll, Material leer), geht es mit dem nächsten weiter. Den letzten Eintrag machst du danach endlos weiter. Leerer Plan = du arbeitest wie gewohnt.</div></div>`;
+    return h;
+  }
+  function qCondModal(type, i) {
+    const it = G.item((type === 'mine' ? 'o' : type === 'smelt' ? 'b' : 'w') + i);
+    const e = { type, i };
+    openModal(`<div class="sheethead"><h2>Wie lange?</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+      <div class="row" style="margin:6px 4px 12px">${dot(it)}<b>${esc(entryName(e))}</b></div>
+      <div class="seg">
+        <button class="qmode on" data-a="qmode" data-mode="n">Anzahl</button>
+        <button class="qmode" data-a="qmode" data-mode="t">Minuten</button>
+        <button class="qmode" data-a="qmode" data-mode="b">${type === 'mine' ? 'bis voll' : 'bis leer'}</button>
+      </div>
+      <div class="minrow" id="qnum" style="margin-top:12px">
+        <button class="btn" data-a="qstep" data-step="-10">−10</button>
+        <button class="btn" data-a="qstep" data-step="-1">−1</button>
+        <input id="qval" type="number" inputmode="numeric" min="1" value="50">
+        <button class="btn" data-a="qstep" data-step="1">+1</button>
+        <button class="btn" data-a="qstep" data-step="10">+10</button>
+      </div>
+      <button class="btn gold big" style="margin-top:14px" data-a="qadd" data-type="${type}" data-i="${i}">Hinzufügen</button>`);
+  }
+  /* ---------- Lagerverwalter ---------- */
+  function goalCard() {
+    const s = S(), max = G.goalSlots();
+    const managed = s.slots.filter((sl, i) => i > 0 && sl.managed).length;
+    let h = `<h2>📦 Lagerverwalter</h2><div class="card">
+      <div class="muted small" style="margin-bottom:6px">Gehilfen mit 📋 (${managed} von ${s.slots.length - 1}) teilt er selbst ein, bis die Ziele erreicht sind. Was unter dem Ziel liegt, wird nicht verkauft.${G.researched('auftragsmeister') ? ' Auftragsmeister aktiv: Aufträge haben Vorrang und werden automatisch abgegeben.' : ''}</div>`;
+    s.goals.forEach((g, k) => {
+      const it = G.item(g.id), off = k >= max;
+      h += `<div class="item" style="display:block;${off ? 'opacity:.45' : ''}">
+        <div class="row">${dot(it)}<div class="grow">${esc(it.name)}${off ? ' <span class="muted small">(inaktiv – zu wenig Lagerziele)</span>' : ''}</div><span class="num muted small" data-k="goalt:${k}"></span>
+        <button class="lock" data-a="gdel" data-g="${k}">✕</button></div>
+        <div class="bar small" style="margin-top:6px"><div class="fill" data-p="goal:${k}"></div></div></div>`;
+    });
+    h += `<div class="row" style="gap:8px;margin-top:10px">${s.goals.length < max ? `<button class="btn" data-a="gnew">+ Lagerziel (${s.goals.length}/${max})</button>` : `<span class="muted small">Alle ${max} Lagerziele belegt. Mehr mit dem Lagerbuch beim Händler.</span>`}</div></div>`;
+    return h;
+  }
+  function goalPickModal() {
+    const s = S();
+    const ids = Object.keys(s.seen).filter(id => 'obw'.includes(id[0]) && !s.goals.some(g => g.id === id))
+      .sort((a, b) => ('obw'.indexOf(a[0]) - 'obw'.indexOf(b[0])) || (+a.slice(1) - +b.slice(1)));
+    let h = `<div class="sheethead"><h2>Neues Lagerziel</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>`;
+    if (!ids.length) h += `<div class="muted">Du kannst nur Dinge wählen, die du schon einmal hattest.</div>`;
+    ids.forEach(id => { const it = G.item(id); h += `<div class="opt" data-a="gpick" data-id="${id}">${dot(it)}<div class="grow">${esc(it.name)}<div class="muted small">Im Rucksack: ${fmt(s.inv[id] || 0)}</div></div></div>`; });
+    openModal(h);
+  }
+  function goalAmountModal(id) {
+    const it = G.item(id);
+    openModal(`<div class="sheethead"><h2>Lagerziel</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+      <div class="row" style="margin:6px 4px 12px">${dot(it)}<b>${esc(it.name)}</b></div>
+      <div class="muted small" style="margin:0 4px 10px">So viele sollen immer im Rucksack liegen.</div>
+      <div class="minrow">
+        <button class="btn" data-a="minstep" data-step="-10">−10</button>
+        <button class="btn" data-a="minstep" data-step="-1">−1</button>
+        <input id="minval" type="number" inputmode="numeric" min="1" value="20">
+        <button class="btn" data-a="minstep" data-step="1">+1</button>
+        <button class="btn" data-a="minstep" data-step="10">+10</button>
+      </div>
+      <button class="btn gold big" style="margin-top:14px" data-a="gadd" data-id="${id}">Speichern</button>`);
+  }
+
   function minModal(id) {
     const s = S(), it = G.item(id);
     openModal(`<div class="sheethead"><h2>Mindestbestand</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
@@ -736,6 +853,7 @@
     }
     if (r.gold > 0) h += `<div class="card"><div class="stat"><span>💰 Verkauft für</span><span class="goldtxt num">${fmt(r.gold)} Gold</span></div></div>`;
     const ms = Object.entries(r.mast || {});
+    if (r.research) { const rr = G.RESEARCH.find(x => x.key === r.research); h += `<div class="card">📜 Forschung abgeschlossen: <b>${esc(rr.n)}</b></div>`; }
     if (ms.length) {
       h += `<div class="card">`;
       ms.forEach(([id, L]) => { h += `<div class="stat"><span>🏅 ${esc(G.item(id).name)}</span><span class="goldtxt">Meisterschaft ${L}</span></div>`; });
@@ -799,8 +917,46 @@
         G.bump(); break;
       }
       case 'mastery': masteryModal(); break;
+      case 'qnew': pickModal(0, true); break;
+      case 'qpick': { const r = G.actReq({ type: d.type, i: +d.i }); if (r) { toast('🔒 ' + esc(r)); return; } qCondModal(d.type, +d.i); break; }
+      case 'qmode': {
+        document.querySelectorAll('.qmode').forEach(x => x.classList.toggle('on', x === b));
+        const v = $('#qval'); $('#qnum').style.display = d.mode === 'b' ? 'none' : '';
+        if (d.mode === 't' && +v.value === 50) v.value = 10; if (d.mode === 'n' && +v.value === 10) v.value = 50;
+        break;
+      }
+      case 'qstep': { const el = $('#qval'); el.value = Math.max(1, (parseInt(el.value, 10) || 0) + +d.step); break; }
+      case 'qadd': {
+        if (s.queue.length >= G.qSlots()) { toast('Schichtplan ist voll'); return; }
+        const mode = document.querySelector('.qmode.on').dataset.mode;
+        const n = Math.max(1, parseInt($('#qval').value, 10) || 1);
+        s.queue.push({ type: d.type, i: +d.i, mode, n: mode === 'b' ? 0 : n, cnt: 0, sec: 0 });
+        if (s.queue.length === 1) G.qReset();
+        G.bump(); closeModal(); toast('📋 Eintrag hinzugefügt'); break;
+      }
+      case 'qup': case 'qdown': {
+        const k = +d.q, j = d.a === 'qup' ? k - 1 : k + 1;
+        if (j < 0 || j >= s.queue.length) return;
+        const cur = s.queue[s.qIdx];
+        [s.queue[k], s.queue[j]] = [s.queue[j], s.queue[k]];
+        s.qIdx = s.queue.indexOf(cur); G.qSync(); G.bump(); break;
+      }
+      case 'qdel': {
+        const k = +d.q;
+        s.queue.splice(k, 1);
+        if (k < s.qIdx) s.qIdx--;
+        else if (k === s.qIdx && s.queue.length) { if (s.qIdx >= s.queue.length) s.qIdx = s.queue.length - 1; const c = s.queue[s.qIdx]; c.cnt = 0; c.sec = 0; }
+        if (!s.queue.length) s.qIdx = 0;
+        G.qSync(); G.bump(); break;
+      }
+      case 'qreset': G.qReset(); toast('↺ Schichtplan startet von vorn'); break;
+      case 'managed': { const sl = s.slots[+d.i]; sl.managed = !sl.managed; G.bump(); break; }
+      case 'gnew': goalPickModal(); break;
+      case 'gpick': goalAmountModal(d.id); break;
+      case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); s.goals.push({ id: d.id, n }); G.bump(); closeModal(); break; }
+      case 'gdel': s.goals.splice(+d.g, 1); G.bump(); break;
       case 'fold': s.ui = s.ui || { open: {} }; s.ui.open[d.sec] = !s.ui.open[d.sec]; G.bump(); break;
-      case 'buy': { const r = G.buy(d.key); if (r) toast(esc(r)); else toast('✔ Gekauft!', 'gold'); break; }
+      case 'buy': { const r = G.buy(d.key); if (r) toast(esc(r)); else toast(d.key.startsWith('res_') ? '📜 Forschung gestartet' : '✔ Gekauft!', 'gold'); break; }
       case 'smith': { const r = G.buy(d.key, true); if (r) toast(esc(r)); else toast('⚒️ Geschmiedet!', 'gold'); break; }
       case 'foreman': s.autoBest = !s.autoBest; G.bump(); break;
       case 'autosell': s.autoSell = !s.autoSell; G.bump(); toast(s.autoSell ? '🛒 Automatischer Verkauf an' : '⏸ Automatischer Verkauf aus'); break;
