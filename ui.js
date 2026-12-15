@@ -171,12 +171,14 @@
         const lv = G.researched('lagerverwalter');
         const mg = lv && sl.managed;
         h += `<div class="item" style="display:block">
-          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="muted">${esc(actText(sl.act))}</span>${mg ? '<div class="muted small">📋 vom Lagerverwalter eingeteilt</div>' : ''}</div>
+          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="htitle">${esc(helperTitle(sl))}</span><div class="muted small">${esc(actText(sl.act))}</div>${mg ? '<div class="muted small">📋 vom Lagerverwalter eingeteilt</div>' : ''}</div>
           ${lv ? `<button class="lock ${mg ? 'on' : ''}" data-a="managed" data-i="${i}">📋</button>` : ''}
           ${mg ? '' : `<button class="btn tiny" data-a="pick" data-i="${i}">Ändern</button>`}</div>
           <div class="bar small work" style="margin:6px 0 3px"><div class="fill" data-p="slot:${i}"></div></div>
-          <div class="muted small" data-k="slotst:${i}"></div></div>`;
+          <div class="muted small" data-k="slotst:${i}"></div>
+          <div class="hskills">${HCATS.map(([c, ic]) => `<div class="hs"><span>${ic} <span data-k="hl:${i}|${c}"></span></span><div class="bar small"><div class="fill" data-p="hx:${i}|${c}"></div></div></div>`).join('')}</div></div>`;
       });
+      h += `<div class="muted small" style="margin-top:6px">Gehilfen leveln getrennt von dir: ⛏️ Abbau, 🔥 Schmelzen, ⚒️ Schmieden. Jede Stufe +1 % Tempo in dieser Tätigkeit, Ränge ab 10, 25, 50 und 100.</div>`;
       h += `</div>`;
     }
     if (G.researched('lagerverwalter')) h += goalCard();
@@ -380,7 +382,7 @@
     kostenFaktor: ['Kosten Verbesserungen', 'Faktor für die Preise von Spitzhacke, Rucksack usw.'],
     fundFaktor: ['Fundchance', 'Faktor für Edelsteine & Fossilien.'],
     offlineBasisH: ['Offline-Grenze (Std)', 'Grundwert ohne Nachtschicht-Verbesserung.'],
-    gehilfenEP: ['EP der Gehilfen', 'Anteil der EP, den Gehilfen bringen. 0,25 = 25 %.'],
+    gehilfenEP: ['Gehilfen-EP-Faktor', 'Wie schnell Gehilfen ihre eigenen Stufen steigern. 2 = doppelt so schnell.'],
     wegBasis: ['Weg zum Händler (s)', 'Hin und zurück von der 1. Sohle, in Sekunden.'],
     wegProSohle: ['Weg pro Sohle (s)', 'Zusätzliche Sekunden für jede tiefere Sohle.'],
     meisterEP: ['Meisterschafts-EP', 'Faktor für die EP der Meisterschaft pro Gegenstand.'],
@@ -497,6 +499,7 @@
       case 'trans': { const p = G.transPer(); if (!p) return ''; if (!s.autoSell) return '⏸ Pausiert'; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
       case 'ordertime': return untilMidnight();
       case 'rate': return rateText(b);
+      case 'hl': { const [i, c] = b.split('|'); const sl = s.slots[+i]; return sl ? String(G.hLevel((sl.hx && sl.hx[c]) || 0).L) : ''; }
       case 'research': { const c = s.research.cur; return c ? G.fmtTime((c.dur - c.t) / G.set('tempo')) : ''; }
       case 'q': return qProg(+b);
       case 'goalt': { const g = s.goals[+b]; return g ? fmt(s.inv[g.id] || 0) + ' / ' + fmt(g.n) : ''; }
@@ -511,6 +514,7 @@
       case 'sack': return G.invCount() / G.capacity();
       case 'xp': return G.sk(b).pct;
       case 'mast': return G.levelOf((s.mast && s.mast[b]) || 0).pct;
+      case 'hx': { const [i, c] = b.split('|'); const sl = s.slots[+i]; return sl ? G.hLevel((sl.hx && sl.hx[c]) || 0).pct : 0; }
       case 'research': { const c = s.research.cur; return c ? c.t / c.dur : 0; }
       case 'goal': { const g = s.goals[+b]; return g ? (s.inv[g.id] || 0) / g.n : 0; }
       case 'slot': {
@@ -602,6 +606,11 @@
     const u = unlocksAt(skill, L);
     if (u.length) setTimeout(() => toast('✨ Neu freigeschaltet: <b>' + esc(u.join(', ')) + '</b>'), 600);
   };
+  G.hooks.helperUp = (sl, cat, L, rank) => {
+    const c = HCATS.find(x => x[0] === cat);
+    if (rank) banner('🧔', `${esc(sl.name)}: ${rank}!`, `${c[2]} Stufe ${L}`);
+    else if (L % 5 === 0) toast(`🧔 ${esc(sl.name)}: ${c[1]} ${c[2]} Stufe ${L}`);
+  };
   G.hooks.research = k => {
     const r = G.RESEARCH.find(x => x.key === k);
     banner('📜', `${esc(r.n)} erforscht!`, 'Neue Funktion freigeschaltet');
@@ -661,7 +670,7 @@
         const d = G.duration({ type, i }, idx);
         if (type === 'mine') {
           const space = Math.max(0, G.capacity() - G.invCount());
-          info = `<span class="${space ? 'good' : 'bad'}">Platz für ${fmt(space)}</span> · ca. ${(60 / d * (1 + G.doubleChance('o' + i))).toFixed(1).replace('.', ',')}/min · ${secs(d)} pro Schlag`;
+          info = `<span class="${space ? 'good' : 'bad'}">Platz für ${fmt(space)}</span> · ca. ${(60 / d * (1 + (idx === 0 ? G.doubleChance('o' + i) : G.hBonus(sl, 'abbau').extra))).toFixed(1).replace('.', ',')}/min · ${secs(d)} pro Schlag`;
         } else info = possible(it) + ` · ${secs(d)} pro Stück`;
       }
       return `<div class="opt ${on ? 'on' : ''} ${r ? 'locked' : ''}" data-a="${forQueue ? 'qpick' : 'assign'}" data-slot="${idx}" data-type="${type}" data-i="${i}">
@@ -722,6 +731,13 @@
       h += `</div>`;
     });
     openModal(h);
+  }
+  /* ---------- Gehilfen ---------- */
+  const HCATS = [['abbau', '⛏️', 'Abbau', 'im Abbau'], ['schmelzen', '🔥', 'Schmelzen', 'im Schmelzen'], ['schmieden', '⚒️', 'Schmieden', 'im Schmieden']];
+  function helperTitle(sl) {
+    let best = HCATS[0], bl = 0;
+    HCATS.forEach(c => { const L = G.hLevel((sl.hx && sl.hx[c[0]]) || 0).L; if (L > bl) { bl = L; best = c; } });
+    return G.hRank(bl) + ' ' + best[3];
   }
   /* ---------- Schichtplan ---------- */
   const MODE_TXT = (e) => e.mode === 'n' ? fmt(e.n) + ' Stück' : e.mode === 't' ? e.n + ' min' : (e.type === 'mine' ? 'bis Rucksack voll' : 'bis Material leer');

@@ -14,7 +14,7 @@ const DEFAULTS = {
   kostenFaktor: 1,   // Preise für Verbesserungen
   fundFaktor: 1,     // Chance auf Edelsteine & Fossilien
   offlineBasisH: 4,  // Offline-Grenze ohne Verbesserung (Stunden)
-  gehilfenEP: 0.25,  // Anteil EP, den Gehilfen bringen (0.25 = 25 %)
+  gehilfenEP: 1,     // Gehilfen-EP-Faktor: wie schnell Gehilfen ihre eigenen Stufen steigern
   wegBasis: 20,      // Weg zum Händler und zurück auf der 1. Sohle (Sekunden)
   wegProSohle: 5,    // zusätzliche Sekunden pro tieferer Sohle
   meisterEP: 1,      // Faktor für Meisterschafts-EP
@@ -22,7 +22,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -134,6 +134,8 @@ const G = (() => {
   const RESEARCH = [
     { key: 'schichtplan', n: 'Schichtplan', d: 'Warteschlange für deine eigene Arbeit: eine Anzahl oder eine Zeit lang, dann automatisch zum nächsten Eintrag.', dur: 1800, g: 2000, mats: [['b0', 20]], lvl: 10 },
     { key: 'lagerverwalter', n: 'Lagerverwalter', d: 'Dein Vorarbeiter verteilt verwaltete Gehilfen selbst auf Abbau, Schmelzen und Schmieden, bis deine Lagerziele erreicht sind.', dur: 7200, g: 25000, mats: [['w0', 20], ['b2', 20]], lvl: 25, needUp: 'vorarbeiter', needTxt: 'Vorarbeiter' },
+    { key: 'zwergenlehre', n: 'Zwergenlehre', d: 'Gehilfen → du: Du bekommst einen Anteil der EP deiner Gehilfen für deine passende Fähigkeit. Startet bei 5 %, beim Händler verbesserbar.', dur: 14400, g: 60000, mats: [['w2', 15], ['b2', 30]], lvl: 30, needHelper: true },
+    { key: 'lehrmeister', n: 'Lehrmeister', d: 'Du → Gehilfen: Jeder Gehilfe bekommt einen Anteil deiner EP für die passende Tätigkeit. Startet bei 5 %, beim Händler verbesserbar.', dur: 14400, g: 60000, mats: [['w1', 20], ['b2', 30]], lvl: 30, needHelper: true },
     { key: 'auftragsmeister', n: 'Auftragsmeister', d: 'Hält Ware für die Tagesaufträge zurück, setzt verwaltete Gehilfen darauf an und gibt automatisch ab.', dur: 21600, g: 150000, mats: [['w2', 20], ['b4', 20]], lvl: 40, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
   ];
   const HELPER_MAT = [['w0', 5], ['w1', 5], ['w2', 5], ['w4', 3], ['w5', 3], ['w6', 3]];
@@ -168,7 +170,7 @@ const G = (() => {
   let S = null;
   let rev = 1;
   let REC = null;
-  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {} };
+  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {} };
 
   /* ---------- Hilfen ---------- */
   const set = k => (S && S.settings[k] != null && S.settings[k] !== '' ? +S.settings[k] : DEFAULTS[k]);
@@ -324,10 +326,56 @@ const G = (() => {
     return '';
   }
   function duration(act, idx) {
-    const tempo = set('tempo') * (idx ? 1 + 0.02 * S.up.bier : 1) * mBonus((act.type === 'mine' ? 'o' : act.type === 'smelt' ? 'b' : 'w') + act.i).speed;
-    if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (1 + 0.01 * S.up.schleifstein) * bonus('bergbau') * tempo);
-    if (act.type === 'smelt') return item('b' + act.i).t / (ofen(S.up.ofen).mult * (1 + 0.02 * S.up.blasebalg) * bonus('schmelzen') * tempo);
-    return item('w' + act.i).t / (amboss(S.up.amboss).mult * (1 + 0.02 * S.up.zange) * bonus('schmieden') * tempo);
+    const id = (act.type === 'mine' ? 'o' : act.type === 'smelt' ? 'b' : 'w') + act.i;
+    const sl = idx ? S.slots[idx] : null;
+    // Du: deine Fähigkeit + Meisterschaft. Gehilfe: nur seine eigene Stufe.
+    const own = sl ? hBonus(sl, CAT[act.type]).speed : (act.type === 'mine' ? bonus('bergbau') : act.type === 'smelt' ? bonus('schmelzen') : bonus('schmieden')) * mBonus(id).speed;
+    const tempo = set('tempo') * (sl ? 1 + 0.02 * S.up.bier : 1) * own;
+    if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (1 + 0.01 * S.up.schleifstein) * tempo);
+    if (act.type === 'smelt') return item('b' + act.i).t / (ofen(S.up.ofen).mult * (1 + 0.02 * S.up.blasebalg) * tempo);
+    return item('w' + act.i).t / (amboss(S.up.amboss).mult * (1 + 0.02 * S.up.zange) * tempo);
+  }
+
+  /* ---------- Gehilfen-Stufen (getrennt von dir) ---------- */
+  const CAT = { mine: 'abbau', smelt: 'schmelzen', smith: 'schmieden' };
+  const SKILL_OF = { abbau: 'bergbau', schmelzen: 'schmelzen', schmieden: 'schmieden' };
+  const H_BASE = 50, H_GROW = 1.09;
+  function hLevel(xp) {
+    xp = xp / set('epBedarf');
+    const L = Math.max(1, Math.floor(Math.log(xp * (H_GROW - 1) / H_BASE + 1) / Math.log(H_GROW)) + 1);
+    const cum = l => H_BASE * (Math.pow(H_GROW, l - 1) - 1) / (H_GROW - 1);
+    const a = cum(L), b = cum(L + 1);
+    return { L, into: (xp - a) * set('epBedarf'), need: (b - a) * set('epBedarf'), pct: (xp - a) / (b - a) };
+  }
+  const H_RANKS = [[100, 'Altmeister'], [50, 'Meister'], [25, 'Vorarbeiter'], [10, 'Geselle'], [1, 'Lehrling']];
+  const hRank = L => H_RANKS.find(r => L >= r[0])[1];
+  function hBonus(sl, cat) {
+    const L = hLevel((sl.hx && sl.hx[cat]) || 0).L;
+    return { L, speed: 1 + 0.01 * L + (L >= 10 ? 0.05 : 0) + (L >= 50 ? 0.10 : 0) + (L >= 100 ? 0.10 : 0), extra: L >= 25 ? 0.03 : 0 };
+  }
+  function helperXp(sl, idx, cat, amt) {
+    if (!sl.hx) sl.hx = { abbau: 0, schmelzen: 0, schmieden: 0 };
+    const before = hLevel(sl.hx[cat]).L;
+    sl.hx[cat] += amt * set('gehilfenEP');
+    const after = hLevel(sl.hx[cat]).L;
+    if (after !== before) { bump(); if (!REC) hooks.helperUp(sl, cat, after, hRank(after) !== hRank(before) ? hRank(after) : ''); }
+  }
+  const shareIn = () => researched('zwergenlehre') ? Math.min(0.5, 0.05 + 0.02 * S.up.lehre_in) : 0;
+  const shareOut = () => researched('lehrmeister') ? Math.min(0.5, 0.05 + 0.02 * S.up.lehre_out) : 0;
+  // EP verteilen: Du bekommst nur deine eigenen (plus Zwergenlehre), Gehilfen nur ihre eigenen (plus Lehrmeister)
+  function award(idx, sl, type, base, id, schuerf) {
+    const cat = CAT[type], skill = SKILL_OF[cat];
+    if (idx === 0) {
+      addXp(skill, base);
+      if (schuerf) addXp('schuerfen', schuerf);
+      addMast(id, base);
+      const so = shareOut();
+      if (so) S.slots.forEach((h, i) => { if (i > 0) helperXp(h, i, cat, base * so); });
+    } else {
+      helperXp(sl, idx, cat, base);
+      const si = shareIn();
+      if (si) { addXp(skill, base * si); if (schuerf) addXp('schuerfen', schuerf * si); }
+    }
   }
   function bestOre() {
     let b = 0;
@@ -350,8 +398,8 @@ const G = (() => {
     }
   }
 
-  function rollFind(force) {
-    if (!force && Math.random() >= findChance()) return null;
+  function rollFind(force, helper) {
+    if (!force && Math.random() >= (helper ? 0.008 * set('fundFaktor') * (1 + 0.03 * S.up.lupe) : findChance())) return null;
     const L = sk('schuerfen');
     const pool = FINDS.filter(f => L.lvl >= f.lvl && (!f.m || (L.lvl >= 99 && L.m >= f.m)));
     let tot = 0; const ex = Math.max(0.2, 0.5 - 0.02 * S.up.schatzkarte);
@@ -364,28 +412,26 @@ const G = (() => {
     S.seen[f.id]++;
     S.stats.finds++;
     if (!REC) { const v = f.v * priceMult(); hooks.prod(v, S.fsell[f.id] ? v : 0); }
-    addXp('schuerfen', f.v * 0.6);
+    if (!helper) addXp('schuerfen', f.v * 0.6); else if (shareIn()) addXp('schuerfen', f.v * 0.6 * shareIn());
     if (REC) REC.finds[f.id] = (REC.finds[f.id] || 0) + 1; else hooks.find(f);
     return f;
   }
 
   function complete(sl, idx) {
     const a = sl.act;
-    const xpm = idx === 0 ? 1 : set('gehilfenEP');
     if (a.type === 'mine') {
       const space = capacity() - invCount();
       if (space <= 0) return 'Rucksack voll';
       const o = ore(a.i);
-      let n = 1 + (Math.random() < doubleChance('o' + a.i) ? 1 : 0);
+      const dc = idx === 0 ? doubleChance('o' + a.i) : Math.min(0.6, 0.005 * S.up.hufeisen + hBonus(sl, 'abbau').extra);
+      let n = 1 + (Math.random() < dc ? 1 : 0);
       n = Math.min(n, space);
       addItem('o' + a.i, n);
       S.stats.mined += n;
       if (!REC) { const v = sellPrice('o' + a.i) * n; hooks.prod(v, free('o' + a.i) > 0 ? v : 0); }
       if (REC) REC.items['o' + a.i] = (REC.items['o' + a.i] || 0) + n; else hooks.gain(idx, 'o' + a.i, n);
-      addXp('bergbau', o.xp * xpm);
-      addXp('schuerfen', o.xp * 0.4 * xpm);
-      addMast('o' + a.i, o.xp * xpm);
-      rollFind();
+      award(idx, sl, 'mine', o.xp, 'o' + a.i, o.xp * 0.4);
+      rollFind(false, idx > 0);
       return '';
     }
     const id = (a.type === 'smelt' ? 'b' : 'w') + a.i;
@@ -394,14 +440,13 @@ const G = (() => {
     if (inp['o' + COAL] && a.type === 'smelt' && Math.random() < Math.min(0.9, 0.04 * S.up.schaufel)) delete inp['o' + COAL];
     for (const k in inp) if ((S.inv[k] || 0) < inp[k]) return 'Braucht ' + inp[k] + '× ' + item(k).name;
     let inV = 0;
-    const saved = Math.random() < mBonus(id).save;
+    const saved = Math.random() < (idx === 0 ? mBonus(id).save : hBonus(sl, CAT[a.type]).extra);
     for (const k in inp) { inV += item(k).v * inp[k]; if (!saved) remItem(k, inp[k]); }
     if (saved) inV = 0;
     addItem(id, 1);
     if (!REC) { const v = Math.max(0, it.v - inV) * priceMult() * mBonus(id).price; hooks.prod(v, free(id) > 0 ? v : 0); }
     if (REC) REC.items[id] = (REC.items[id] || 0) + 1; else hooks.gain(idx, id, 1);
-    addXp(it.skill, it.xp * xpm);
-    addMast(id, it.xp * xpm);
+    award(idx, sl, a.type, it.xp, id, 0);
     return '';
   }
 
@@ -676,6 +721,7 @@ const G = (() => {
       let req = reqMet('bergbau', r.lvl) ? '' : reqText('bergbau', r.lvl);
       if (r.needUp && !S.up[r.needUp]) req = r.needTxt;
       if (r.needRes && !researched(r.needRes)) req = r.needTxt;
+      if (r.needHelper && !S.up.gehilfen) req = 'einen Gehilfen';
       add({ sec: 'forschung', key: 'res_' + r.key, title: r.n, cur: 'Dauer ' + fmtTime(r.dur / set('tempo')), next: '', eff: r.d, d: r.d, price: cost(r.g), req,
         mats: r.mats.map(m => M(m[0], m[1])), research: true, running, busy: !!S.research.cur && !running });
     });
@@ -710,8 +756,15 @@ const G = (() => {
       mats: tt === 2 ? [M('b0', 10)] : tt >= 3 ? [M('w2', 6 * Math.pow(2, tt - 3))] : [] });
     { const n = u.gehilfen, rq = helperReq(n), hm = helperMat(n);
       add({ sec: 'handel', key: 'gehilfen', title: 'Zwergengehilfe', cur: n + ' eingestellt', next: helperName(n),
-        eff: 'eigener Arbeitsplatz (' + Math.round(set('gehilfenEP') * 100) + ' % EP)', price: cost(helperPrice(n)),
+        eff: 'eigener Arbeitsplatz mit eigenen Stufen', price: cost(helperPrice(n)),
         req: reqMet('bergbau', rq[0], rq[1]) ? '' : reqText('bergbau', rq[0], rq[1]), mats: [M(hm[0], hm[1])] }); }
+    [['lehre_in', 'zwergenlehre', 'Zwergenlehre', 'Gehilfen → du', shareIn, 'w2'], ['lehre_out', 'lehrmeister', 'Lehrmeister', 'du → Gehilfen', shareOut, 'w1']].forEach(([key, res, n, dir, fn, mat]) => {
+      if (!researched(res)) return;
+      const lv = u[key], cur = fn();
+      if (cur >= 0.5) { add({ sec: 'handel', key, title: n, d: dir + ': ' + Math.round(cur * 100) + ' % der EP', cur: '50 %', maxed: true, small: true }); return; }
+      add({ sec: 'handel', key, title: n, cur: Math.round(cur * 100) + ' %', next: Math.round(Math.min(0.5, cur + 0.02) * 100) + ' %', eff: dir + ': ' + Math.round(Math.min(0.5, cur + 0.02) * 100) + ' % der EP',
+        small: true, d: dir, price: cost(40000 * Math.pow(2.2, lv)), req: '', mats: [M(mat, 5 * Math.pow(1.5, lv))] });
+    });
     if (researched('lagerverwalter')) add({ sec: 'handel', key: 'ziele', title: 'Lagerbuch', cur: goalSlots() + ' Lagerziele', next: (goalSlots() + 1) + ' Lagerziele',
       eff: 'ein Lagerziel mehr', price: cost(20000 * Math.pow(2.5, u.ziele)), req: '', mats: [M('b2', 10 * Math.pow(1.5, u.ziele))] });
     if (!u.vorarbeiter) add({ sec: 'handel', key: 'vorarbeiter', title: 'Vorarbeiter', cur: 'keiner', next: 'Vorarbeiter Durin', eff: 'wechselt automatisch zum besten Erz',
@@ -757,7 +810,7 @@ const G = (() => {
     }
     if (key === 'vorarbeiter') S.up.vorarbeiter = 1;
     else S.up[key] = (S.up[key] || 0) + 1;
-    if (key === 'gehilfen') S.slots.push({ name: helperName(S.up.gehilfen - 1), act: { type: 'mine', i: bestOre() }, prog: 0, block: '', follow: true });
+    if (key === 'gehilfen') S.slots.push({ hx: { abbau: 0, schmelzen: 0, schmieden: 0 }, name: helperName(S.up.gehilfen - 1), act: { type: 'mine', i: bestOre() }, prog: 0, block: '', follow: true });
     bump();
     return '';
   }
@@ -783,7 +836,7 @@ const G = (() => {
   /* ---------- Speichern ---------- */
   function fresh() {
     return { v: 1, gold: 0, xp: { bergbau: 0, schuerfen: 0, schmelzen: 0, schmieden: 0, handeln: 0 }, inv: {}, keep: {}, truhe: {}, seen: {},
-      up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0 },
+      up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
       trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {} }, queue: [], qIdx: 0, goals: [],
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
@@ -839,14 +892,18 @@ const G = (() => {
     return Math.floor(h / 24) + ' Tage ' + (h % 24) + ' Std';
   }
 
-  function init() { load(); S.last = S.last || Date.now(); checkOrders(); }
+  function init() {
+    load(); S.last = S.last || Date.now();
+    S.slots.forEach((sl, i) => { if (i > 0 && !sl.hx) sl.hx = { abbau: 0, schmelzen: 0, schmieden: 0 }; });
+    checkOrders();
+  }
 
   return {
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();
