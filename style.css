@@ -231,3 +231,7 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 .minbtn { font-size: 12px; white-space: nowrap; }
 .minrow { display: grid; grid-template-columns: auto auto 1fr auto auto; gap: 6px; align-items: center; }
 .minrow input { width: 100%; background: #0d0907; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px; font: inherit; font-size: 18px; text-align: center; -webkit-user-select: text; user-select: text; }
+
+/* 1.2 */
+.mrow { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--gold); }
+.mrow .bar { flex: 1; }

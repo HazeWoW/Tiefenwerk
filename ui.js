@@ -28,7 +28,7 @@
     if (a.type === 'smelt') return 'schmilzt ' + G.item('b' + a.i).name;
     return (du ? 'schmiedest ' : 'schmiedet ') + G.item('w' + a.i).name;
   }
-  function lvlText(L) { return L.m ? `99 <span class="small">★${L.m}</span>` : String(L.lvl); }
+  function lvlText(L) { return String(L.lvl + L.m); }
   function effText(id) {
     const L = G.sk(id);
     const pct = x => '+' + Math.round((x - 1) * 100) + '\u00a0%';
@@ -185,7 +185,7 @@
           <div class="row muted small"><span class="grow" data-k="eff:${sk.id}"></span><span class="num" data-k="xpt:${sk.id}"></span></div></div>
       </div>`;
     });
-    h += `</div>`;
+    h += `<button class="btn big" style="margin-top:8px" data-a="mastery">🏅 Meisterschaft ansehen</button></div>`;
     return h;
   }
 
@@ -365,6 +365,7 @@
     gehilfenEP: ['EP der Gehilfen', 'Anteil der EP, den Gehilfen bringen. 0,25 = 25 %.'],
     wegBasis: ['Weg zum Händler (s)', 'Hin und zurück von der 1. Sohle, in Sekunden.'],
     wegProSohle: ['Weg pro Sohle (s)', 'Zusätzliche Sekunden für jede tiefere Sohle.'],
+    meisterEP: ['Meisterschafts-EP', 'Faktor für die EP der Meisterschaft pro Gegenstand.'],
   };
   function vVerwaltung() {
     const s = S();
@@ -466,6 +467,9 @@
       case 'truhe': return fmt(s.truhe[b] || 0);
       case 'lvl': return 'Stufe ' + lvlText(G.sk(b));
       case 'xpt': { const L = G.sk(b); return fmt(L.into) + ' / ' + fmt(L.need) + ' EP'; }
+      case 'mlv': return String(G.mlvl(b));
+      case 'mxp': { const L = G.levelOf((s.mast && s.mast[b]) || 0); return fmt(L.into) + ' / ' + fmt(L.need) + ' EP'; }
+      case 'mbon': return mastText(b);
       case 'eff': return effText(b);
       case 'slotst': return slotStatus(+b);
       case 'sellval': return fmt(sellValue());
@@ -485,6 +489,7 @@
     switch (a) {
       case 'sack': return G.invCount() / G.capacity();
       case 'xp': return G.sk(b).pct;
+      case 'mast': return G.levelOf((s.mast && s.mast[b]) || 0).pct;
       case 'slot': {
         const sl = s.slots[+b];
         if (+b === 0 && s.trip) { const t = tripInfo(); return t.back ? 1 - t.p : t.p; }
@@ -570,10 +575,12 @@
     return out;
   }
   G.hooks.levelUp = (skill, L) => {
-    const sub = L.m ? 'Meisterstufe ' + L.m : '';
-    banner(skillIcon(skill), `${skillName(skill)} ${L.m ? '99 ★' + L.m : 'Stufe ' + L.lvl}!`, sub);
+    banner(skillIcon(skill), `${skillName(skill)} Stufe ${L.lvl + L.m}!`, '');
     const u = unlocksAt(skill, L);
     if (u.length) setTimeout(() => toast('✨ Neu freigeschaltet: <b>' + esc(u.join(', ')) + '</b>'), 600);
+  };
+  G.hooks.mastery = (id, L) => {
+    banner('🏅', `${esc(G.item(id).name)}: Meisterschaft ${L}!`, 'Meilenstein erreicht');
   };
   G.hooks.find = f => toast(`${dot({ kind: f.kind, c: f.c || '#d9c7a3' })} Fund: <b>${esc(f.n)}</b>!`, 'find');
   G.hooks.sold = g => toast(`+${fmt(g)} Gold`, 'gold');
@@ -627,11 +634,11 @@
         const d = G.duration({ type, i }, idx);
         if (type === 'mine') {
           const space = Math.max(0, G.capacity() - G.invCount());
-          info = `<span class="${space ? 'good' : 'bad'}">Platz für ${fmt(space)}</span> · ca. ${(60 / d * (1 + G.doubleChance())).toFixed(1).replace('.', ',')}/min · ${secs(d)} pro Schlag`;
+          info = `<span class="${space ? 'good' : 'bad'}">Platz für ${fmt(space)}</span> · ca. ${(60 / d * (1 + G.doubleChance('o' + i))).toFixed(1).replace('.', ',')}/min · ${secs(d)} pro Schlag`;
         } else info = possible(it) + ` · ${secs(d)} pro Stück`;
       }
       return `<div class="opt ${on ? 'on' : ''} ${r ? 'locked' : ''}" data-a="assign" data-slot="${idx}" data-type="${type}" data-i="${i}">
-        ${dot(it)}<div class="grow"><div>${esc(title)}</div><div class="muted small">${r ? '🔒 ' + esc(r) : esc(sub)}</div>${info ? `<div class="small poss">${info}</div>` : ''}</div>${on ? '✓' : ''}</div>`;
+        ${dot(it)}<div class="grow"><div>${esc(title)}</div><div class="muted small">${r ? '🔒 ' + esc(r) : esc(sub)}</div>${info ? `<div class="small poss">${info}</div>` : ''}${r ? '' : mastBar(type, i)}</div>${on ? '✓' : ''}</div>`;
     };
     let h = `<div class="sheethead"><h2>${idx === 0 ? 'Was machst du?' : esc(sl.name) + ' soll …'}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>`;
     h += `<h3 style="margin:10px 4px">⛏️ Bergbau</h3>`;
@@ -657,6 +664,38 @@
     openModal(h);
   }
 
+  function mastText(id) {
+    const b = G.mBonus(id), pct = x => '+' + (Math.round(x * 1000) / 10).toString().replace('.', ',') + '\u00a0%';
+    const parts = [`Tempo ${pct(b.speed - 1)}`, `Preis ${pct(b.price - 1)}`];
+    if (id[0] === 'o') parts.push(`Doppelt ${pct(b.dbl)}`); else parts.push(`Ersparnis ${pct(b.save)}`);
+    return parts.join(' · ');
+  }
+  function mastBar(type, i) {
+    const id = (type === 'mine' ? 'o' : type === 'smelt' ? 'b' : 'w') + i;
+    return `<div class="mrow small"><span>🏅 <span data-k="mlv:${id}"></span></span><div class="bar small grow"><div class="fill" data-p="mast:${id}"></div></div></div>`;
+  }
+  function masteryModal() {
+    const s = S();
+    const ids = Object.keys(s.mast || {}).filter(id => s.mast[id] > 0 || s.seen[id]);
+    let h = `<div class="sheethead"><h2>🏅 Meisterschaft</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+      <div class="muted small" style="margin:0 4px 8px">Jeder Gegenstand levelt für sich. Die Boni gelten nur für genau diesen Gegenstand. Meilensteine bei 10, 25, 50, 75, 100 und danach alle 25 Stufen.</div>`;
+    if (!ids.length) h += `<div class="card muted">Noch keine Meisterschaft. Bau etwas ab oder stell etwas her.</div>`;
+    [['ore', 'Erze'], ['bar', 'Barren'], ['ware', 'Waren']].forEach(([kind, title]) => {
+      const list = ids.filter(id => G.item(id).kind === kind).sort((a, b) => +a.slice(1) - +b.slice(1));
+      if (!list.length) return;
+      h += `<h3 style="margin:14px 4px 6px">${title}</h3><div class="card">`;
+      list.forEach(id => {
+        const it = G.item(id), L = G.mlvl(id), nm = G.nextMilestone(L);
+        h += `<div class="item" style="display:block">
+          <div class="row">${dot(it)}<div class="grow">${esc(it.name)}</div><span class="goldtxt">Stufe <span data-k="mlv:${id}"></span></span></div>
+          <div class="bar small" style="margin:6px 0 3px"><div class="fill" data-p="mast:${id}"></div></div>
+          <div class="row muted small"><span class="grow" data-k="mbon:${id}"></span><span class="num" data-k="mxp:${id}"></span></div>
+          <div class="small uses">Nächster Meilenstein: ${nm.lvl} (${esc(nm.d)})</div></div>`;
+      });
+      h += `</div>`;
+    });
+    openModal(h);
+  }
   function minModal(id) {
     const s = S(), it = G.item(id);
     openModal(`<div class="sheethead"><h2>Mindestbestand</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
@@ -696,6 +735,12 @@
       h += `</div>`;
     }
     if (r.gold > 0) h += `<div class="card"><div class="stat"><span>💰 Verkauft für</span><span class="goldtxt num">${fmt(r.gold)} Gold</span></div></div>`;
+    const ms = Object.entries(r.mast || {});
+    if (ms.length) {
+      h += `<div class="card">`;
+      ms.forEach(([id, L]) => { h += `<div class="stat"><span>🏅 ${esc(G.item(id).name)}</span><span class="goldtxt">Meisterschaft ${L}</span></div>`; });
+      h += `</div>`;
+    }
     const finds = Object.entries(r.finds);
     if (finds.length) {
       h += `<div class="card">`;
@@ -753,6 +798,7 @@
         ids.forEach(id => { if (allOn) delete s.fsell[id]; else s.fsell[id] = true; });
         G.bump(); break;
       }
+      case 'mastery': masteryModal(); break;
       case 'fold': s.ui = s.ui || { open: {} }; s.ui.open[d.sec] = !s.ui.open[d.sec]; G.bump(); break;
       case 'buy': { const r = G.buy(d.key); if (r) toast(esc(r)); else toast('✔ Gekauft!', 'gold'); break; }
       case 'smith': { const r = G.buy(d.key, true); if (r) toast(esc(r)); else toast('⚒️ Geschmiedet!', 'gold'); break; }

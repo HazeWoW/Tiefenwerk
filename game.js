@@ -17,11 +17,12 @@ const DEFAULTS = {
   gehilfenEP: 0.25,  // Anteil EP, den Gehilfen bringen (0.25 = 25 %)
   wegBasis: 20,      // Weg zum Händler und zurück auf der 1. Sohle (Sekunden)
   wegProSohle: 5,    // zusätzliche Sekunden pro tieferer Sohle
+  meisterEP: 1,      // Faktor für Meisterschafts-EP
 };
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.1.3';
+  const VERSION = '1.2.0';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -127,7 +128,7 @@ const G = (() => {
     { key: 'zunft', sec: 'handel', n: 'Zunftabzeichen', d: 'Auftragsbelohnungen +5 %', g: 600, mat: 'w0', mn: 4 },
     { key: 'bier', sec: 'handel', n: 'Zwergenbier', d: 'Gehilfen +2 % Tempo', g: 400, mat: 'o1', mn: 15 },
   ];
-  const SMALL_MAX = 10;
+  const SMALL_MAX = Infinity;
   const SECTIONS = [['werkzeug', '⛏️ Werkzeug'], ['ausruestung', '🎒 Ausrüstung'], ['werkstatt', '🔥 Werkstatt'], ['handel', '🛒 Handel & Helfer']];
   const HELPER_MAT = [['w0', 5], ['w1', 5], ['w2', 5], ['w4', 3], ['w5', 3], ['w6', 3]];
 
@@ -146,16 +147,22 @@ const G = (() => {
   const LAMP_P = [0, 150, 1500, 15000, 150000, 1.5e6];
   const TRANS = [null, ['Lore', 600, 15, 300], ['Esel', 300, 30, 2500], ['Zwei Esel', 180, 50, 12000],
     ['Grubenbahn', 90, 100, 60000], ['Dampflore', 45, 200, 3e5]];
-  const HELPER_N = ['Borin', 'Hilda', 'Grimli', 'Thrain', 'Gunda', 'Brokk'];
+  const HELPER_N = ['Borin', 'Hilda', 'Grimli', 'Thrain', 'Gunda', 'Brokk', 'Dori', 'Frida', 'Balin', 'Helga', 'Ulfar', 'Sigrun', 'Torin', 'Ragna'];
   const HELPER_P = [1500, 15000, 120000, 8e5, 5e6, 3e7];
   const HELPER_L = [10, 25, 40, 55, 70, 85];
+  const helperName = n => HELPER_N[n] || 'Gehilfe ' + (n + 1);
+  const helperPrice = n => n < HELPER_P.length ? HELPER_P[n] : 3e7 * Math.pow(6, n - 5);
+  const helperReq = n => n < HELPER_L.length ? [HELPER_L[n], 0] : [99, (n - 5) * 3];
+  const helperMat = n => n < HELPER_MAT.length ? HELPER_MAT[n] : ['w9', 3 + n];
   const NIGHT_H = [0, 2, 4, 8, 12, 16, 20];
+  const nightH = t => t < NIGHT_H.length ? NIGHT_H[t] : 20 + (t - 6);
+  const nightP = t => t < NIGHT_P.length ? NIGHT_P[t] : 1.5e6 * Math.pow(2, t - 6);
   const NIGHT_P = [0, 2000, 10000, 40000, 150000, 5e5, 1.5e6];
 
   let S = null;
   let rev = 1;
   let REC = null;
-  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {} };
+  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {} };
 
   /* ---------- Hilfen ---------- */
   const set = k => (S && S.settings[k] != null && S.settings[k] !== '' ? +S.settings[k] : DEFAULTS[k]);
@@ -192,9 +199,45 @@ const G = (() => {
   }
   function reqText(skill, lvl, m) {
     const s = SKILLS.find(x => x.id === skill).n;
-    return m ? `${s} 99 + Meister ${m}` : `${s} ${lvl}`;
+    return `${s} ${lvl + (m || 0)}`;
   }
   const bonus = id => { const L = sk(id); return 1 + 0.004 * L.lvl + 0.01 * L.m; };
+
+  /* ---------- Meisterschaft pro Gegenstand ---------- */
+  const mlvl = id => { const L = levelOf((S.mast && S.mast[id]) || 0); return L.lvl + L.m; };
+  const mSteps = L => Math.max(0, Math.floor((L - 100) / 25));
+  function mBonus(id) {
+    const L = mlvl(id);
+    return {
+      L,
+      speed: 1 + 0.002 * L + (L >= 10 ? 0.05 : 0) + (L >= 75 ? 0.10 : 0) + 0.05 * mSteps(L),
+      price: 1 + 0.001 * L + (L >= 25 ? 0.05 : 0) + (L >= 100 ? 0.10 : 0),
+      dbl: 0.001 * L + (L >= 50 ? 0.05 : 0),
+      save: Math.min(0.3, 0.001 * L + (L >= 50 ? 0.05 : 0)),
+    };
+  }
+  function nextMilestone(L) {
+    const list = [[10, 'Tempo +5 %'], [25, 'Preis +5 %'], [50, 'Doppelt/Ersparnis +5 %'], [75, 'Tempo +10 %'], [100, 'Preis +10 %']];
+    for (const m of list) if (L < m[0]) return { lvl: m[0], d: m[1] };
+    return { lvl: 100 + 25 * (mSteps(L) + 1), d: 'Tempo +5 %' };
+  }
+  function isMilestone(L) { return L === 10 || L === 25 || L === 50 || L === 75 || (L >= 100 && L % 25 === 0); }
+  function addMast(id, amt) {
+    amt *= set('meisterEP') * set('epFaktor');
+    const before = mlvl(id);
+    S.mast[id] = (S.mast[id] || 0) + amt;
+    const after = mlvl(id);
+    if (after !== before) {
+      bump();
+      for (let L = before + 1; L <= after; L++) if (isMilestone(L)) {
+        if (REC) REC.mast[id] = L; else hooks.mastery(id, L);
+      }
+    }
+  }
+  function initMast() {
+    S.mast = {};
+    for (const id in S.seen) if ('obw'.includes(id[0])) S.mast[id] = S.seen[id] * item(id).xp;
+  }
 
   /* ---------- Gegenstände ---------- */
   const _item = {};
@@ -222,7 +265,7 @@ const G = (() => {
     _item[id] = r; return r;
   }
   const priceMult = () => bonus('handeln') * set('preisFaktor') * (1 + 0.01 * S.up.waage);
-  const sellPrice = id => item(id).v * priceMult();
+  const sellPrice = id => item(id).v * priceMult() * ('obw'.includes(id[0]) ? mBonus(id).price : 1);
   const invCount = () => { let n = 0; for (const k in S.inv) n += S.inv[k]; return n; };
   function addItem(id, n) {
     if (!S.inv[id]) { S.inv[id] = 0; bump(); }
@@ -258,7 +301,7 @@ const G = (() => {
   const ofen = t => ({ n: 'Schmelzofen Stufe ' + (t + 1), mult: Math.pow(1.15, t), p: cost(400 * Math.pow(3.5, t - 1)), lvl: Math.min(99, 10 * t) });
   const amboss = t => ({ n: 'Amboss Stufe ' + (t + 1), mult: Math.pow(1.15, t), p: cost(500 * Math.pow(3.5, t - 1)), lvl: Math.min(99, 10 * t) });
   const capacity = () => sack(S.up.rucksack).cap + 2 * S.up.taschen;
-  const offlineCapH = () => set('offlineBasisH') + NIGHT_H[Math.min(S.up.offline, NIGHT_H.length - 1)] + 0.25 * S.up.ahnenrune;
+  const offlineCapH = () => set('offlineBasisH') + nightH(S.up.offline) + 0.25 * S.up.ahnenrune;
 
   /* ---------- Tätigkeiten ---------- */
   function lampOk(i) { return S.up.lampe >= ore(i).lamp; }
@@ -275,7 +318,7 @@ const G = (() => {
     return '';
   }
   function duration(act, idx) {
-    const tempo = set('tempo') * (idx ? 1 + 0.02 * S.up.bier : 1);
+    const tempo = set('tempo') * (idx ? 1 + 0.02 * S.up.bier : 1) * mBonus((act.type === 'mine' ? 'o' : act.type === 'smelt' ? 'b' : 'w') + act.i).speed;
     if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (1 + 0.01 * S.up.schleifstein) * bonus('bergbau') * tempo);
     if (act.type === 'smelt') return item('b' + act.i).t / (ofen(S.up.ofen).mult * (1 + 0.02 * S.up.blasebalg) * bonus('schmelzen') * tempo);
     return item('w' + act.i).t / (amboss(S.up.amboss).mult * (1 + 0.02 * S.up.zange) * bonus('schmieden') * tempo);
@@ -285,7 +328,7 @@ const G = (() => {
     for (let i = 0; i < 500; i++) { if (actReq({ type: 'mine', i })) break; b = i; }
     return b;
   }
-  const doubleChance = () => { const L = sk('bergbau'); return Math.min(0.6, 0.003 * L.lvl + 0.005 * L.m + 0.005 * S.up.hufeisen); };
+  const doubleChance = id => { const L = sk('bergbau'); return Math.min(0.6, 0.003 * L.lvl + 0.005 * L.m + 0.005 * S.up.hufeisen + (id ? mBonus(id).dbl : 0)); };
   const findChance = () => { const L = sk('schuerfen'); return (0.008 + 0.0002 * L.lvl + 0.0005 * L.m) * set('fundFaktor') * (1 + 0.03 * S.up.lupe); };
 
   function addXp(skill, amt) {
@@ -327,28 +370,32 @@ const G = (() => {
       const space = capacity() - invCount();
       if (space <= 0) return 'Rucksack voll';
       const o = ore(a.i);
-      let n = 1 + (Math.random() < doubleChance() ? 1 : 0);
+      let n = 1 + (Math.random() < doubleChance('o' + a.i) ? 1 : 0);
       n = Math.min(n, space);
       addItem('o' + a.i, n);
       S.stats.mined += n;
-      if (!REC) { const v = o.v * n * priceMult(); hooks.prod(v, free('o' + a.i) > 0 ? v : 0); }
+      if (!REC) { const v = sellPrice('o' + a.i) * n; hooks.prod(v, free('o' + a.i) > 0 ? v : 0); }
       if (REC) REC.items['o' + a.i] = (REC.items['o' + a.i] || 0) + n; else hooks.gain(idx, 'o' + a.i, n);
       addXp('bergbau', o.xp * xpm);
       addXp('schuerfen', o.xp * 0.4 * xpm);
+      addMast('o' + a.i, o.xp * xpm);
       rollFind();
       return '';
     }
     const id = (a.type === 'smelt' ? 'b' : 'w') + a.i;
     const it = item(id);
     const inp = Object.assign({}, it.inp);
-    if (inp['o' + COAL] && a.type === 'smelt' && Math.random() < 0.04 * S.up.schaufel) delete inp['o' + COAL];
+    if (inp['o' + COAL] && a.type === 'smelt' && Math.random() < Math.min(0.9, 0.04 * S.up.schaufel)) delete inp['o' + COAL];
     for (const k in inp) if ((S.inv[k] || 0) < inp[k]) return 'Braucht ' + inp[k] + '× ' + item(k).name;
     let inV = 0;
-    for (const k in inp) { inV += item(k).v * inp[k]; remItem(k, inp[k]); }
+    const saved = Math.random() < mBonus(id).save;
+    for (const k in inp) { inV += item(k).v * inp[k]; if (!saved) remItem(k, inp[k]); }
+    if (saved) inV = 0;
     addItem(id, 1);
-    if (!REC) { const v = Math.max(0, it.v - inV) * priceMult(); hooks.prod(v, free(id) > 0 ? v : 0); }
+    if (!REC) { const v = Math.max(0, it.v - inV) * priceMult() * mBonus(id).price; hooks.prod(v, free(id) > 0 ? v : 0); }
     if (REC) REC.items[id] = (REC.items[id] || 0) + 1; else hooks.gain(idx, id, 1);
     addXp(it.skill, it.xp * xpm);
+    addMast(id, it.xp * xpm);
     return '';
   }
 
@@ -460,7 +507,7 @@ const G = (() => {
   function allStuck() { return !S.trip && S.slots.every(sl => sl.block); }
 
   function simulate(sec) {
-    REC = { xp: {}, lv: {}, items: {}, finds: {}, gold: 0, sec, stuckAt: null, gold0: S.gold };
+    REC = { xp: {}, lv: {}, items: {}, finds: {}, mast: {}, gold: 0, sec, stuckAt: null, gold0: S.gold };
     let t = 0;
     while (t < sec) {
       const d = Math.min(1, sec - t);
@@ -535,7 +582,8 @@ const G = (() => {
   }
 
   /* ---------- Kaufen ---------- */
-  const M = (id, n) => [id, Math.ceil(n)];
+  // Materialmenge: höchstens 60 % des Rucksacks, damit es immer machbar bleibt
+  const M = (id, n) => [id, Math.max(1, Math.min(Math.ceil(n), Math.max(5, Math.floor(capacity() * 0.6))))];
   function shopList() {
     const u = S.up, out = [];
     const add = e => { e.mats = e.mats || []; out.push(e); };
@@ -551,9 +599,8 @@ const G = (() => {
     const st = u.rucksack + 1, sa = sack(st);
     add({ sec: 'ausruestung', key: 'rucksack', title: 'Rucksack', cur: sack(u.rucksack).n + ' (' + sack(u.rucksack).cap + ' Plätze)', next: sa.n, eff: sa.cap + ' Plätze', price: sa.p, req: '',
       mats: st >= 2 ? [M('w0', 2 * Math.pow(1.55, st))] : [] });
-    if (u.offline < NIGHT_H.length - 1) add({ sec: 'ausruestung', key: 'offline', title: 'Nachtschicht', cur: 'Offline-Grenze ' + fmtH(offlineCapH()), next: 'Stufe ' + (u.offline + 1),
-      eff: 'Offline-Grenze +' + (NIGHT_H[u.offline + 1] - NIGHT_H[u.offline]) + ' Std', price: cost(NIGHT_P[u.offline + 1]), req: '', mats: [M('b0', 15 * Math.pow(2, u.offline))] });
-    else add({ sec: 'ausruestung', key: 'offline', title: 'Nachtschicht', cur: 'Offline-Grenze ' + fmtH(offlineCapH()), maxed: true });
+    add({ sec: 'ausruestung', key: 'offline', title: 'Nachtschicht', cur: 'Offline-Grenze ' + fmtH(offlineCapH()), next: 'Stufe ' + (u.offline + 1),
+      eff: 'Offline-Grenze +' + (nightH(u.offline + 1) - nightH(u.offline)) + ' Std', price: cost(nightP(u.offline + 1)), req: '', mats: [M('b0', 15 * Math.pow(2, u.offline))] });
     // Werkstatt
     const ot = u.ofen + 1, of = ofen(ot);
     add({ sec: 'werkstatt', key: 'ofen', title: 'Schmelzofen', cur: ofen(u.ofen).n, next: of.n, eff: 'Schmelzen ×' + of.mult.toFixed(2).replace('.', ','), price: of.p,
@@ -567,18 +614,17 @@ const G = (() => {
     add({ sec: 'handel', key: 'transport', title: 'Transport zum Händler', cur: tc ? tc.n + ' (' + perTxt(tc) + ')' : 'keiner – du gehst selbst',
       next: tn.n, eff: perTxt(tn) + ', ' + Math.round(tn.amt / tn.iv * 3600) + ' pro Stunde', price: tn.p, req: '',
       mats: tt === 2 ? [M('b0', 10)] : tt >= 3 ? [M('w2', 6 * Math.pow(2, tt - 3))] : [] });
-    if (u.gehilfen < HELPER_N.length) add({ sec: 'handel', key: 'gehilfen', title: 'Zwergengehilfe', cur: u.gehilfen + ' von ' + HELPER_N.length, next: HELPER_N[u.gehilfen],
-      eff: 'eigener Arbeitsplatz (' + Math.round(set('gehilfenEP') * 100) + ' % EP)', price: cost(HELPER_P[u.gehilfen]),
-      req: reqMet('bergbau', HELPER_L[u.gehilfen]) ? '' : reqText('bergbau', HELPER_L[u.gehilfen]), mats: [M(HELPER_MAT[u.gehilfen][0], HELPER_MAT[u.gehilfen][1])] });
-    else add({ sec: 'handel', key: 'gehilfen', title: 'Zwergengehilfe', cur: HELPER_N.length + ' von ' + HELPER_N.length, maxed: true });
+    { const n = u.gehilfen, rq = helperReq(n), hm = helperMat(n);
+      add({ sec: 'handel', key: 'gehilfen', title: 'Zwergengehilfe', cur: n + ' eingestellt', next: helperName(n),
+        eff: 'eigener Arbeitsplatz (' + Math.round(set('gehilfenEP') * 100) + ' % EP)', price: cost(helperPrice(n)),
+        req: reqMet('bergbau', rq[0], rq[1]) ? '' : reqText('bergbau', rq[0], rq[1]), mats: [M(hm[0], hm[1])] }); }
     if (!u.vorarbeiter) add({ sec: 'handel', key: 'vorarbeiter', title: 'Vorarbeiter', cur: 'keiner', next: 'Vorarbeiter Durin', eff: 'wechselt automatisch zum besten Erz',
       price: cost(6000), req: reqMet('bergbau', 20) ? '' : reqText('bergbau', 20), mats: [M('w0', 10)] });
     // kleine Verbesserungen
     SMALL.forEach(x => {
       const lv = u[x.key] || 0;
-      if (lv >= SMALL_MAX) { add({ sec: x.sec, key: x.key, title: x.n, cur: 'Stufe ' + lv + ' von ' + SMALL_MAX, small: true, d: x.d, maxed: true }); return; }
-      add({ sec: x.sec, key: x.key, title: x.n, cur: 'Stufe ' + lv + ' von ' + SMALL_MAX, next: 'Stufe ' + (lv + 1), eff: x.d, small: true, d: x.d,
-        price: cost(x.g * Math.pow(2.3, lv)), req: '', mats: [M(x.mat, x.mn * Math.pow(1.7, lv))] });
+      add({ sec: x.sec, key: x.key, title: x.n, cur: 'Stufe ' + lv, next: 'Stufe ' + (lv + 1), eff: x.d, small: true, d: x.d,
+        price: cost(x.g * Math.pow(2.3, lv)), req: '', mats: [M(x.mat, x.mn * (lv < 10 ? Math.pow(1.7, lv) : Math.pow(1.7, 9) * (1 + 0.1 * (lv - 9))))] });
     });
     const order = {}; SECTIONS.forEach((x, i) => order[x[0]] = i);
     return out.map((e, i) => (e._i = i, e)).sort((a, b) => order[a.sec] - order[b.sec] || a._i - b._i);
@@ -603,7 +649,7 @@ const G = (() => {
     }
     if (key === 'vorarbeiter') S.up.vorarbeiter = 1;
     else S.up[key] = (S.up[key] || 0) + 1;
-    if (key === 'gehilfen') S.slots.push({ name: HELPER_N[S.up.gehilfen - 1], act: { type: 'mine', i: bestOre() }, prog: 0, block: '', follow: true });
+    if (key === 'gehilfen') S.slots.push({ name: helperName(S.up.gehilfen - 1), act: { type: 'mine', i: bestOre() }, prog: 0, block: '', follow: true });
     bump();
     return '';
   }
@@ -631,7 +677,7 @@ const G = (() => {
     return { v: 1, gold: 0, xp: { bergbau: 0, schuerfen: 0, schmelzen: 0, schmieden: 0, handeln: 0 }, inv: {}, keep: {}, truhe: {}, seen: {},
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
-      trip: null, fsell: {}, minKeep: {},
+      trip: null, fsell: {}, minKeep: {}, mast: {},
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };
   }
@@ -643,7 +689,10 @@ const G = (() => {
     return x;
   }
   function load() {
-    try { const raw = localStorage.getItem(SAVE_KEY); if (raw) { S = merge(fresh(), JSON.parse(raw)); return true; } } catch (e) {}
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) { const x = JSON.parse(raw); const need = !x.mast; S = merge(fresh(), x); if (need) initMast(); return true; }
+    } catch (e) {}
     S = fresh(); return false;
   }
   function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
@@ -652,7 +701,8 @@ const G = (() => {
     const txt = code.trim().startsWith('{') ? code : decodeURIComponent(escape(atob(code.trim())));
     const x = JSON.parse(txt);
     if (!x || !x.xp || !x.up) throw new Error('Kein gültiger Spielstand');
-    S = merge(fresh(), x); S.last = Date.now(); save(); bump();
+    const need = !x.mast;
+    S = merge(fresh(), x); if (need) initMast(); S.last = Date.now(); save(); bump();
   }
   function reset() { S = fresh(); save(); bump(); }
 
@@ -688,7 +738,7 @@ const G = (() => {
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();
