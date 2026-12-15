@@ -26,6 +26,7 @@
     if (!a) return du ? 'hast nichts zu tun' : 'hat nichts zu tun';
     if (a.type === 'mine') return (du ? 'baust ' : 'baut ') + G.ore(a.i).n + ' ab';
     if (a.type === 'smelt') return 'schmilzt ' + G.item('b' + a.i).name;
+    if (a.type === 'cut') return (du ? 'schleifst ' : 'schleift ') + G.FIND_BY['g' + a.i].n;
     return (du ? 'schmiedest ' : 'schmiedet ') + G.item('w' + a.i).name;
   }
   function lvlText(L) { return String(L.lvl + L.m); }
@@ -38,6 +39,7 @@
       case 'schmelzen': return `Schmelztempo ${pct(G.bonus(id))}`;
       case 'schmieden': return `Schmiedetempo ${pct(G.bonus(id))}`;
       case 'handeln': return `Verkaufspreise ${pct(G.bonus(id))}`;
+      case 'schleifen': return `Schleiftempo ${pct(G.bonus(id))}`;
     }
     return '';
   }
@@ -192,7 +194,7 @@
           <div class="row muted small"><span class="grow" data-k="eff:${sk.id}"></span><span class="num" data-k="xpt:${sk.id}"></span></div></div>
       </div>`;
     });
-    h += `<button class="btn big" style="margin-top:8px" data-a="mastery">🏅 Meisterschaft ansehen</button></div>`;
+    h += `<div class="row" style="gap:8px;margin-top:8px"><button class="btn big" data-a="mastery">🏅 Meisterschaft</button><button class="btn big" data-a="equip">🛡️ Ausrüstung</button></div></div>`;
     return h;
   }
 
@@ -225,7 +227,7 @@
       });
       h += `</div>`;
     });
-    const fids = G.FINDS.map(f => f.id).filter(id => s.truhe[id] || s.seen[id]);
+    const fids = G.TREASURE.map(f => f.id).filter(id => s.truhe[id] || s.seen[id]);
     h += `<h2>Schatztruhe</h2><div class="card">`;
     if (fids.length) h += `<div class="truhewert"><div>Gesamtwert: <b class="goldtxt" data-k="tvalue"></b> Gold</div><div class="muted small">davon 💰 markiert: <span data-k="tmark"></span> Gold</div></div>`;
     if (!fids.length) h += `<div class="muted">Noch keine Funde. Beim Abbauen findest du ab und zu Edelsteine und Fossilien. Die Truhe hat unbegrenzt Platz.</div>`;
@@ -392,12 +394,13 @@
     const s = S();
     const best = G.bestOre();
     const maxOre = Math.max(9, best + 1);
-    const cells = [], groups = { Erze: [], Barren: [], Waren: [], Edelsteine: [], Fossilien: [] };
+    const cells = [], groups = { Erze: [], Barren: [], Waren: [], Edelsteine: [], 'Geschliffene Steine': [], Fossilien: [] };
     for (let i = 0; i <= maxOre; i++) {
       groups.Erze.push('o' + i);
       if (!G.ore(i).noBar) { groups.Barren.push('b' + i); groups.Waren.push('w' + i); }
     }
     G.FINDS.forEach(f => (f.kind === 'gem' ? groups.Edelsteine : groups.Fossilien).push(f.id));
+    G.CUTS.forEach(c => groups['Geschliffene Steine'].push(c.id));
     let total = 0, found = 0;
     let body = '';
     for (const g in groups) {
@@ -407,7 +410,7 @@
         const seen = s.seen[id];
         if (seen) {
           found++;
-          const isF = id[0] === 'g' || id[0] === 'f';
+          const isF = id[0] === 'g' || id[0] === 'f' || id[0] === 'c';
           const it = isF ? { name: G.FIND_BY[id].n, kind: G.FIND_BY[id].kind, c: G.FIND_BY[id].c || '#d9c7a3' } : G.item(id);
           body += `<div class="cell">${dot(it)}<div>${esc(it.name)}</div><div class="muted small">${fmt(seen)}×</div></div>`;
         } else body += `<div class="cell unk"><div style="font-size:18px">?</div><div>???</div></div>`;
@@ -611,7 +614,7 @@
     document.querySelectorAll('[data-cost]').forEach(el => el.classList.toggle('cant', s.gold < +el.dataset.cost));
     document.querySelectorAll('[data-need]').forEach(el => {
       const lack = el.dataset.need.split(',').filter(Boolean).some(x => { const [id, n] = x.split(':'); return (s.inv[id] || 0) < +n; });
-      el.classList.toggle(el.classList.contains('mat') ? 'lack' : 'cant', lack || (el.dataset.cost && s.gold < +el.dataset.cost));
+      el.classList.toggle(el.classList.contains('mat') ? 'lack' : 'cant', !!(lack || (el.dataset.cost && s.gold < +el.dataset.cost)));
     });
     document.querySelectorAll('[data-trip]').forEach(el => el.classList.toggle('cant', !!s.trip || !G.hasSellable()));
     document.querySelectorAll('[data-cart]').forEach(el => {
@@ -733,7 +736,8 @@
         if (type === 'mine') {
           const space = Math.max(0, G.capacity() - G.invCount());
           info = `<span class="${space ? 'good' : 'bad'}">Platz für ${fmt(space)}</span> · ca. ${(60 / d * (1 + (idx === 0 ? G.doubleChance('o' + i) : G.hBonus(sl, 'abbau').extra))).toFixed(1).replace('.', ',')}/min · ${secs(d)} pro Schlag`;
-        } else info = possible(it) + ` · ${secs(d)} pro Stück`;
+        } else if (type === 'cut') { const n = s.truhe['g' + i] || 0; info = (n ? `<span class="good">möglich: ${fmt(n)}×</span>` : `<span class="bad">möglich: 0 – kein Rohstein in der Truhe</span>`) + ` · ${secs(d)} pro Stück`; }
+        else info = possible(it) + ` · ${secs(d)} pro Stück`;
       }
       return `<div class="opt ${on ? 'on' : ''} ${r ? 'locked' : ''}" data-a="${forQueue ? 'qpick' : 'assign'}" data-slot="${idx}" data-type="${type}" data-i="${i}">
         ${dot(it)}<div class="grow"><div>${esc(title)}</div><div class="muted small">${r ? '🔒 ' + esc(r) : esc(sub)}</div>${info ? `<div class="small poss">${info}</div>` : ''}${r ? '' : mastBar(type, i)}</div>${on ? '✓' : ''}</div>`;
@@ -758,7 +762,13 @@
       const inp = Object.entries(it.inp).map(([k, n]) => n + '× ' + G.item(k).name).join(' + ');
       h += opt('smith', i, it.name, `${inp} · ${fmt(it.xp)} EP · ${fmt(G.sellPrice('w' + i))} Gold`, it);
     }
-    h += `<div class="muted small" style="margin:12px 4px 0">Schmelzen und Schmieden nehmen das Material aus dem Rucksack. Stell es mit 🔒 auf „behalten“, damit es nicht verkauft wird.</div>`;
+    h += `<h3 style="margin:14px 4px 6px">💍 Schleifen</h3>`;
+    const sl2 = G.sk('schleifen'), sLv = sl2.lvl + sl2.m;
+    G.CUTS.forEach((c, k) => {
+      if (c.lvl > sLv && G.CUTS.slice(0, k).some(x => x.lvl > sLv)) return;
+      h += opt('cut', +c.id.slice(1), G.FIND_BY[c.raw].n + ' schleifen', `1× Roh-${G.FIND_BY[c.raw].n} → ${c.n} · ${fmt(G.cutXp(+c.id.slice(1)))} EP · ${fmt(c.v * G.priceMult())} Gold`, G.item(c.id));
+    });
+    h += `<div class="muted small" style="margin:12px 4px 0">Schleifen nimmt Rohsteine aus der Schatztruhe. Schmelzen und Schmieden nehmen das Material aus dem Rucksack. Stell es mit 🔒 auf „behalten“, damit es nicht verkauft wird.</div>`;
     openModal(h);
   }
 
@@ -769,7 +779,7 @@
     return parts.join(' · ');
   }
   function mastBar(type, i) {
-    const id = (type === 'mine' ? 'o' : type === 'smelt' ? 'b' : 'w') + i;
+    const id = G.P(type) + i;
     return `<div class="mrow small"><span>🏅 <span data-k="mlv:${id}"></span></span><div class="bar small grow"><div class="fill" data-p="mast:${id}"></div></div></div>`;
   }
   function masteryModal() {
@@ -778,7 +788,7 @@
     let h = `<div class="sheethead"><h2>🏅 Meisterschaft</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
       <div class="muted small" style="margin:0 4px 8px">Jeder Gegenstand levelt für sich. Die Boni gelten nur für genau diesen Gegenstand. Meilensteine bei 10, 25, 50, 75, 100 und danach alle 25 Stufen.</div>`;
     if (!ids.length) h += `<div class="card muted">Noch keine Meisterschaft. Bau etwas ab oder stell etwas her.</div>`;
-    [['ore', 'Erze'], ['bar', 'Barren'], ['ware', 'Waren']].forEach(([kind, title]) => {
+    [['ore', 'Erze'], ['bar', 'Barren'], ['ware', 'Waren'], ['cut', 'Geschliffene Steine']].forEach(([kind, title]) => {
       const list = ids.filter(id => G.item(id).kind === kind).sort((a, b) => +a.slice(1) - +b.slice(1));
       if (!list.length) return;
       h += `<h3 style="margin:14px 4px 6px">${title}</h3><div class="card">`;
@@ -795,7 +805,7 @@
     openModal(h);
   }
   /* ---------- Gehilfen ---------- */
-  const HCATS = [['abbau', '⛏️', 'Abbau', 'im Abbau'], ['schmelzen', '🔥', 'Schmelzen', 'im Schmelzen'], ['schmieden', '⚒️', 'Schmieden', 'im Schmieden']];
+  const HCATS = [['abbau', '⛏️', 'Abbau', 'im Abbau'], ['schmelzen', '🔥', 'Schmelzen', 'im Schmelzen'], ['schmieden', '⚒️', 'Schmieden', 'im Schmieden'], ['schleifen', '💍', 'Schleifen', 'im Schleifen']];
   function helperTitle(sl) {
     let best = HCATS[0], bl = 0;
     HCATS.forEach(c => { const L = G.hLevel((sl.hx && sl.hx[c[0]]) || 0).L; if (L > bl) { bl = L; best = c; } });
@@ -805,6 +815,7 @@
   const MODE_TXT = (e) => e.mode === 'n' ? fmt(e.n) + ' Stück' : e.mode === 't' ? e.n + ' min' : (e.type === 'mine' ? 'bis Rucksack voll' : 'bis Material leer');
   function entryName(e) {
     if (e.type === 'mine') return G.ore(e.i).n + ' abbauen';
+    if (e.type === 'cut') return G.FIND_BY['g' + e.i].n + ' schleifen';
     return G.item((e.type === 'smelt' ? 'b' : 'w') + e.i).name + (e.type === 'smelt' ? ' schmelzen' : ' schmieden');
   }
   function qProg(k) {
@@ -820,7 +831,7 @@
     let h = `<h2>📋 Schichtplan</h2><div class="card">`;
     if (!s.queue.length) h += `<div class="muted small">Noch leer. Leg fest, was du nacheinander machen sollst – z. B. 50× Kupfer abbauen, dann 10 min Kupferbarren schmelzen.</div>`;
     s.queue.forEach((e, k) => {
-      const it = G.item((e.type === 'mine' ? 'o' : e.type === 'smelt' ? 'b' : 'w') + e.i);
+      const it = G.item(G.P(e.type) + e.i);
       h += `<div class="qrow ${k === s.qIdx ? 'on' : ''}">
         <span class="qn">${k + 1}</span>${dot(it)}
         <div class="grow"><div>${esc(entryName(e))}</div><div class="muted small">${esc(MODE_TXT(e))} · <span data-k="q:${k}"></span></div></div>
@@ -833,7 +844,7 @@
     return h;
   }
   function qCondModal(type, i) {
-    const it = G.item((type === 'mine' ? 'o' : type === 'smelt' ? 'b' : 'w') + i);
+    const it = G.item(G.P(type) + i);
     const e = { type, i };
     openModal(`<div class="sheethead"><h2>Wie lange?</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
       <div class="row" style="margin:6px 4px 12px">${dot(it)}<b>${esc(entryName(e))}</b></div>
@@ -889,6 +900,59 @@
         <button class="btn" data-a="minstep" data-step="10">+10</button>
       </div>
       <button class="btn gold big" style="margin-top:14px" data-a="gadd" data-id="${id}">Speichern</button>`);
+  }
+
+  /* ---------- Ausrüstung ---------- */
+  const FX_LBL = { xp: 'EP', find: 'Fundchance', price: 'Verkaufspreis', smelt: 'Schmelztempo', mine: 'Abbau-Tempo', craft: 'Schmelz- & Schmiedetempo', mast: 'Meisterschafts-EP', dbl: 'Doppelte Ausbeute', cap: 'Rucksack', way: 'Weg zum Händler' };
+  function fxText(fx) {
+    const out = [];
+    for (const k in FX_LBL) {
+      const v = fx[k]; if (!v) continue;
+      if (k === 'way') out.push(`Weg −${Math.round((1 - 1 / (1 + v)) * 100)}\u00a0%`);
+      else out.push(`${FX_LBL[k]} +${(Math.round(v * 1000) / 10).toString().replace('.', ',')}\u00a0%`);
+    }
+    return out.join(' · ');
+  }
+  function equipModal() {
+    const s = S();
+    let h = `<div class="sheethead"><h2>🛡️ Ausrüstung</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+      <div class="card"><b>Alle Boni zusammen</b><div class="muted small" style="margin-top:4px">${fxText(G.eqStats()) || 'Noch keine Ausrüstung. Schmiede dein erstes Teil aus Kupferbarren.'}</div></div>`;
+    G.EQ_SLOTS.forEach(([slot, name, icon]) => {
+      const e = s.equip[slot], t = e.t, nt = t + 1, rc = G.eqRecipe(slot, nt);
+      h += `<div class="card eq"><div class="row"><span class="eqic">${icon}</span><div class="grow"><b>${t < 0 ? name : esc(G.eqName(slot, t))}</b>
+        <div class="muted small">${t < 0 ? 'nicht angelegt' : 'Stufe ' + (t + 1) + ' · ' + fxText(G.eqBase(slot, t))}</div>
+        ${slot === 'handschuhe' && s.up.handschuhe ? `<div class="muted small">dazu alte Arbeitshandschuhe: Bergbau-EP +${s.up.handschuhe}\u00a0%</div>` : ''}</div></div>`;
+      if (t >= 0) {
+        h += `<div class="socks">`;
+        for (let k = 0; k < G.eqSockets(t); k++) {
+          const g = e.gems && e.gems[k];
+          h += g ? `<button class="sock full" data-a="eqsock" data-slot="${slot}" data-s="${k}">${dot(G.item(g))}<span>${esc(G.FIND_BY[g].n.replace(/^Geschliffene[rs]? /, ''))}</span></button>`
+            : `<button class="sock" data-a="eqsock" data-slot="${slot}" data-s="${k}">+ Stein</button>`;
+        }
+        h += `</div>`;
+      }
+      const moreSock = G.eqSockets(nt) > G.eqSockets(t) ? ` · ${G.eqSockets(nt)} Sockel` : '';
+      h += `<div class="muted small" style="margin-top:8px">Nächste Stufe: <b>${esc(rc.name)}</b> – ${fxText(G.eqBase(slot, nt))}${moreSock}</div>`;
+      if (rc.req || rc.lamp) h += `<div class="req" style="margin-top:6px">🔒 Braucht ${esc(rc.req || rc.lamp)}</div>`;
+      else h += `<div class="mats" style="margin-top:6px">${matHtml(rc.mats)}</div>
+        <button class="btn" data-a="eqcraft" data-slot="${slot}" data-need="${rc.mats.map(m => m.join(':')).join(',')}">⚒️ Schmieden</button>`;
+      h += `</div>`;
+    });
+    h += `<div class="muted small" style="margin:6px 4px">Steine schleifst du unter „Was machst du?“ → 💍 Schleifen. Ersetzt du einen Stein im Sockel, wird der alte zerstört. Bei einem neuen Teil wandern die Steine mit.</div>`;
+    openModal(h);
+  }
+  function gemModal(slot, k) {
+    const s = S();
+    const cur = s.equip[slot].gems && s.equip[slot].gems[k];
+    const ids = G.CUTS.map(c => c.id).filter(id => s.truhe[id] > 0);
+    let h = `<div class="sheethead"><h2>Stein einsetzen</h2><button class="btn ghost tiny" data-a="equip">Zurück</button></div>`;
+    if (cur) h += `<div class="card small">Jetzt: <b>${esc(G.FIND_BY[cur].n)}</b> – ${fxText(G.GEM_FX[cur])}<div class="bad small" style="margin-top:4px">Wird beim Ersetzen zerstört.</div></div>`;
+    if (!ids.length) h += `<div class="card muted">Keine geschliffenen Steine in der Truhe. Schleif zuerst einen Rohstein.</div>`;
+    ids.forEach(id => {
+      h += `<div class="opt" data-a="eqput" data-slot="${slot}" data-s="${k}" data-id="${id}">${dot(G.item(id))}<div class="grow">${esc(G.FIND_BY[id].n)} <span class="muted">× ${fmt(s.truhe[id])}</span>
+        <div class="muted small">${fxText(G.GEM_FX[id])}</div></div></div>`;
+    });
+    openModal(h);
   }
 
   function minModal(id) {
@@ -989,12 +1053,16 @@
       case 'keep': s.keep[d.id] = !s.keep[d.id]; if (!s.keep[d.id]) delete s.keep[d.id]; G.bump(); break;
       case 'fsell': s.fsell[d.id] = !s.fsell[d.id]; if (!s.fsell[d.id]) delete s.fsell[d.id]; G.bump(); break;
       case 'fsellall': {
-        const ids = G.FINDS.map(f => f.id).filter(id => s.truhe[id] || s.seen[id]);
+        const ids = G.TREASURE.map(f => f.id).filter(id => s.truhe[id] || s.seen[id]);
         const allOn = ids.every(id => s.fsell[id]);
         ids.forEach(id => { if (allOn) delete s.fsell[id]; else s.fsell[id] = true; });
         G.bump(); break;
       }
       case 'mastery': masteryModal(); break;
+      case 'equip': equipModal(); break;
+      case 'eqcraft': { const r = G.eqCraft(d.slot); if (r) toast(esc(r)); else { toast('⚒️ ' + esc(G.eqName(d.slot, s.equip[d.slot].t)) + ' geschmiedet!', 'gold'); equipModal(); } break; }
+      case 'eqsock': gemModal(d.slot, +d.s); break;
+      case 'eqput': { const r = G.eqSocket(d.slot, +d.s, d.id); if (r) toast(esc(r)); else { toast('💍 Eingesetzt'); equipModal(); } break; }
       case 'wdeliver': { const n = G.deliverWeekly(+d.w); toast(n ? `🏛️ ${fmt(n)} Stück geliefert` : 'Nichts zum Liefern im Rucksack (🔒 und Mindestbestand bleiben)'); break; }
       case 'wam': s.weekly.am = !s.weekly.am; G.bump(); break;
       case 'qnew': pickModal(0, true); break;

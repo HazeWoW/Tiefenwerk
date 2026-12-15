@@ -248,7 +248,7 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 
 /* 1.4 */
 .htitle { font-size: 12px; color: var(--gold); margin-left: 4px; }
-.hskills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+.hskills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px; }
 .hs { font-size: 12px; color: var(--muted); }
 .hs span span { color: var(--text); font-weight: 600; }
 .hs .bar { margin-top: 3px; }
@@ -261,3 +261,11 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 /* 1.4.2 */
 .hist.ok { border-color: #4e6b33; }
 .hist.fail { border-color: #6b3428; }
+
+/* 1.5 */
+.dot.cut { transform: rotate(45deg) scale(.85); border-radius: 2px; box-shadow: inset -3px -3px 0 #0004, inset 3px 3px 0 #fff9, 0 0 10px var(--c), 0 0 2px #fff; }
+.eq .eqic { font-size: 26px; width: 34px; text-align: center; }
+.socks { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.sock { display: flex; align-items: center; gap: 6px; background: #0006; border: 1px dashed #6b5a44; border-radius: 10px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
+.sock.full { border-style: solid; border-color: var(--gold); color: var(--text); }
+.sock .dot { width: 14px; height: 14px; }
