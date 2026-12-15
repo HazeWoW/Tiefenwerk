@@ -160,10 +160,6 @@
         <div class="muted small" style="margin-top:6px">Der Weg zum Händler und zurück dauert <span data-k="walk"></span>. In der Zeit gräbst du nicht.</div>
       </div>`;
     if (G.researched('schichtplan')) h += queueCard();
-    const tr = G.trans(s.up.transport);
-    if (tr) h += `<div class="card"><div class="row"><div class="grow">🛒 <b>${esc(tr.n)}</b> <span class="muted">· 1 Stück alle <span data-k="transper"></span></span></div><div class="muted small" data-k="trans"></div></div>
-      <div class="track"><div class="cart" data-cart="1">🛒</div></div>
-      <button class="btn tiny ${s.autoSell ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="autosell">Automatisch verkaufen: ${s.autoSell ? 'An' : 'Aus'}</button></div>`;
     if (s.slots.length > 1) {
       h += `<h2>Gehilfen</h2><div class="card">`;
       s.slots.forEach((sl, i) => {
@@ -181,6 +177,10 @@
       h += `<div class="muted small" style="margin-top:6px">Gehilfen leveln getrennt von dir: ⛏️ Abbau, 🔥 Schmelzen, ⚒️ Schmieden. Jede Stufe +1 % Tempo in dieser Tätigkeit, Ränge ab 10, 25, 50 und 100.</div>`;
       h += `</div>`;
     }
+    const tr = G.trans(s.up.transport);
+    if (tr) h += `<h2>🛒 Transport</h2><div class="card"><div class="row"><div class="grow"><b>${esc(tr.n)}</b> <span class="muted">· 1 Stück alle <span data-k="transper"></span></span></div><div class="muted small" data-k="trans"></div></div>
+      <div class="track"><div class="cart" data-cart="1">🛒</div></div>
+      <button class="btn tiny ${s.autoSell ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="autosell">Automatisch verkaufen: ${s.autoSell ? 'An' : 'Aus'}</button></div>`;
     if (G.researched('lagerverwalter')) h += goalCard();
     h += `<h2>Fähigkeiten</h2><div class="card">`;
     G.SKILLS.forEach(sk => {
@@ -227,6 +227,7 @@
     });
     const fids = G.FINDS.map(f => f.id).filter(id => s.truhe[id] || s.seen[id]);
     h += `<h2>Schatztruhe</h2><div class="card">`;
+    if (fids.length) h += `<div class="truhewert"><div>Gesamtwert: <b class="goldtxt" data-k="tvalue"></b> Gold</div><div class="muted small">davon 💰 markiert: <span data-k="tmark"></span> Gold</div></div>`;
     if (!fids.length) h += `<div class="muted">Noch keine Funde. Beim Abbauen findest du ab und zu Edelsteine und Fossilien. Die Truhe hat unbegrenzt Platz.</div>`;
     else {
       const allOn = fids.every(id => s.fsell[id]);
@@ -306,12 +307,34 @@
     return h;
   }
 
+  function weeklyCard() {
+    const s = S(), W = s.weekly; if (!W) return '';
+    const zf = 1 + 0.05 * s.up.zunft;
+    let h = `<h2>🏛️ Großauftrag der Woche</h2><div class="card weekly ${W.done ? 'done' : ''}">
+      <div class="muted small">Große Mengen, in beliebig vielen Teillieferungen. 🔒 und Mindestbestand bleiben beim Liefern im Rucksack.</div>
+      <div class="muted small" style="margin-top:4px">${W.done ? '✓ Erfüllt – neuer Großauftrag' : 'Läuft ab'} in <span data-k="weektime"></span></div>`;
+    W.list.forEach((w, k) => {
+      const it = G.item(w.id);
+      const old = G.bestOre() - it.i >= 2;
+      h += `<div class="item" style="display:block">
+        <div class="row">${dot(it)}<div class="grow"><b>${fmt(w.n)}× ${esc(it.name)}</b>${old ? ' <span class="oldtag">Altbestand</span>' : ''}
+          <div class="muted small">geliefert: <span class="num" data-k="wk:${k}"></span> · im Rucksack: <span data-k="inv:${w.id}"></span></div></div>
+          ${w.got >= w.n ? '<span class="check">✓</span>' : W.done ? '' : `<button class="btn gold tiny" data-a="wdeliver" data-w="${k}">Liefern</button>`}</div>
+        <div class="bar small" style="margin-top:6px"><div class="fill" data-p="wk:${k}"></div></div></div>`;
+    });
+    const xpTxt = Object.entries(W.xp).map(([sk, x]) => fmt(x * zf) + ' EP ' + skillName(sk)).join(' · ');
+    h += `<div class="muted small" style="margin-top:8px">${W.done ? '🎁 Belohnung erhalten.' : `🎁 Belohnung: <span class="goldtxt">${fmt(W.gold * zf)} Gold</span> · ${xpTxt} · Wochentruhe mit 3 Funden (mind. 1 seltener)`}</div>`;
+    if (G.researched('auftragsmeister') && !W.done) h += `<button class="btn tiny ${W.am ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="wam">Auftragsmeister hilft: ${W.am ? 'An' : 'Aus'}</button>`;
+    h += `</div>`;
+    return h;
+  }
   function vAuftraege() {
     const s = S();
     G.checkOrders();
     const o = s.orders;
     const zf = 1 + 0.05 * s.up.zunft;
-    let h = `<div class="card"><h3>👑 Aufträge des Zwergenkönigs</h3>
+    let h = weeklyCard();
+    h += `<div class="card"><h3>👑 Aufträge des Zwergenkönigs</h3>
       <div class="muted">Jeden Tag drei neue Aufträge – einer davon immer aus älteren Sohlen. Wenn du alle drei erfüllst, gibt es eine Bonustruhe.</div>
       <div class="muted small" style="margin-top:6px">Neue Aufträge in <span data-k="ordertime"></span></div></div>`;
     o.list.forEach((x, k) => {
@@ -499,6 +522,9 @@
       case 'trans': { const p = G.transPer(); if (!p) return ''; if (!s.autoSell) return '⏸ Pausiert'; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
       case 'ordertime': return untilMidnight();
       case 'rate': return rateText(b);
+      case 'tvalue': case 'tmark': { let g = 0; for (const id in s.truhe) if (a === 'tvalue' || s.fsell[id]) g += G.FIND_BY[id].v * G.priceMult() * s.truhe[id]; return fmt(g); }
+      case 'wk': { const w = s.weekly && s.weekly.list[+b]; return w ? fmt(w.got) + ' / ' + fmt(w.n) : ''; }
+      case 'weektime': return G.fmtTime(G.weekLeft());
       case 'hl': { const [i, c] = b.split('|'); const sl = s.slots[+i]; return sl ? String(G.hLevel((sl.hx && sl.hx[c]) || 0).L) : ''; }
       case 'research': { const c = s.research.cur; return c ? G.fmtTime((c.dur - c.t) / G.set('tempo')) : ''; }
       case 'q': return qProg(+b);
@@ -514,6 +540,7 @@
       case 'sack': return G.invCount() / G.capacity();
       case 'xp': return G.sk(b).pct;
       case 'mast': return G.levelOf((s.mast && s.mast[b]) || 0).pct;
+      case 'wk': { const w = s.weekly && s.weekly.list[+b]; return w ? w.got / w.n : 0; }
       case 'hx': { const [i, c] = b.split('|'); const sl = s.slots[+i]; return sl ? G.hLevel((sl.hx && sl.hx[c]) || 0).pct : 0; }
       case 'research': { const c = s.research.cur; return c ? c.t / c.dur : 0; }
       case 'goal': { const g = s.goals[+b]; return g ? (s.inv[g.id] || 0) / g.n : 0; }
@@ -610,6 +637,9 @@
     const c = HCATS.find(x => x[0] === cat);
     if (rank) banner('🧔', `${esc(sl.name)}: ${rank}!`, `${c[2]} Stufe ${L}`);
     else if (L % 5 === 0) toast(`🧔 ${esc(sl.name)}: ${c[1]} ${c[2]} Stufe ${L}`);
+  };
+  G.hooks.weekly = (W, finds) => {
+    banner('🏛️', 'Großauftrag erfüllt!', `+${fmt(W.gold * (1 + 0.05 * S().up.zunft))} Gold · ${finds.map(f => esc(f.n)).join(', ')}`);
   };
   G.hooks.research = k => {
     const r = G.RESEARCH.find(x => x.key === k);
@@ -933,6 +963,8 @@
         G.bump(); break;
       }
       case 'mastery': masteryModal(); break;
+      case 'wdeliver': { const n = G.deliverWeekly(+d.w); toast(n ? `🏛️ ${fmt(n)} Stück geliefert` : 'Nichts zum Liefern im Rucksack (🔒 und Mindestbestand bleiben)'); break; }
+      case 'wam': s.weekly.am = !s.weekly.am; G.bump(); break;
       case 'qnew': pickModal(0, true); break;
       case 'qpick': { const r = G.actReq({ type: d.type, i: +d.i }); if (r) { toast('🔒 ' + esc(r)); return; } qCondModal(d.type, +d.i); break; }
       case 'qmode': {

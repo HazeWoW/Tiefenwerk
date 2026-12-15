@@ -252,3 +252,8 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 .hs { font-size: 12px; color: var(--muted); }
 .hs span span { color: var(--text); font-weight: 600; }
 .hs .bar { margin-top: 3px; }
+
+/* 1.4.1 */
+.truhewert { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid #ffffff0a; }
+.weekly { border-color: #7a5a2a; }
+.weekly.done { opacity: .75; }

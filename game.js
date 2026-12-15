@@ -22,7 +22,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.4.0';
+  const VERSION = '1.4.1';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -170,7 +170,7 @@ const G = (() => {
   let S = null;
   let rev = 1;
   let REC = null;
-  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {} };
+  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {} };
 
   /* ---------- Hilfen ---------- */
   const set = k => (S && S.settings[k] != null && S.settings[k] !== '' ? +S.settings[k] : DEFAULTS[k]);
@@ -261,12 +261,12 @@ const G = (() => {
         const inp = {}; inp['o' + i] = 2; if (o.fuel) inp['o' + COAL] = o.fuel;
         const al = i >= ORE_BASE.length ? ['b' + (i - 3), 1] : BAR_ALLOY[i];
         if (al) inp[al[0]] = (inp[al[0]] || 0) + al[1];
-        r = { id, name: o.bar, kind: 'bar', skill: 'schmelzen', xp: o.xp * 2, c: o.c, i, lvl: o.lvl, m: o.m, inp, t: tierTime(5, 1.18, i) };
+        r = { id, name: o.bar, kind: 'bar', skill: 'schmelzen', xp: o.xp * 2, c: o.c, i, lvl: o.lvl, m: o.m, inp, t: o.t * 1.5 };
       } else {
         const inp = {}; inp['b' + i] = 2;
         const pt = i >= ORE_BASE.length ? ['w' + (i - 3), 1] : WARE_PART[i];
         if (pt) inp[pt[0]] = (inp[pt[0]] || 0) + pt[1];
-        r = { id, name: o.ware, kind: 'ware', skill: 'schmieden', xp: o.xp * 4, c: o.c, i, lvl: o.lvl, m: o.m, inp, t: tierTime(7, 1.2, i) };
+        r = { id, name: o.ware, kind: 'ware', skill: 'schmieden', xp: o.xp * 4, c: o.c, i, lvl: o.lvl, m: o.m, inp, t: o.t * 2.25 };
       }
       if (r.inp) { let v = 0; for (const x in r.inp) v += item(x).v * r.inp[x]; r.v = Math.round(v * 1.5); }
     }
@@ -398,10 +398,11 @@ const G = (() => {
     }
   }
 
-  function rollFind(force, helper) {
+  function rollFind(force, helper, rare) {
     if (!force && Math.random() >= (helper ? 0.008 * set('fundFaktor') * (1 + 0.03 * S.up.lupe) : findChance())) return null;
     const L = sk('schuerfen');
-    const pool = FINDS.filter(f => L.lvl >= f.lvl && (!f.m || (L.lvl >= 99 && L.m >= f.m)));
+    let pool = FINDS.filter(f => L.lvl >= f.lvl && (!f.m || (L.lvl >= 99 && L.m >= f.m)));
+    if (rare) pool = pool.slice(-3);
     let tot = 0; const ex = Math.max(0.2, 0.5 - 0.02 * S.up.schatzkarte);
     const w = pool.map(f => { const x = 1 / Math.pow(f.v, ex); tot += x; return x; });
     let r = Math.random() * tot, f = pool[0];
@@ -491,6 +492,7 @@ const G = (() => {
     let r = S.minKeep[id] || 0;
     if (researched('lagerverwalter')) S.goals.slice(0, goalSlots()).forEach(g => { if (g.id === id) r = Math.max(r, g.n); });
     if (researched('auftragsmeister') && S.orders) S.orders.list.forEach(o => { if (!o.done && o.id === id) r = Math.max(r, o.n); });
+    if (researched('auftragsmeister') && S.weekly && S.weekly.am && !S.weekly.done) S.weekly.list.forEach(w => { if (w.id === id && w.got < w.n) r = Math.max(r, w.n - w.got); });
     return r;
   }
   function free(id) {
@@ -598,6 +600,10 @@ const G = (() => {
     if (am) S.orders.list.forEach((o, k) => { if (!o.done && (S.inv[o.id] || 0) >= o.n) deliver(k); });
     const needs = [];
     if (am) S.orders.list.forEach(o => { if (!o.done && (S.inv[o.id] || 0) < o.n) needs.push(o.id); });
+    if (researched('auftragsmeister') && S.weekly && S.weekly.am && !S.weekly.done) {
+      S.weekly.list.forEach((w, k) => { if (w.got < w.n) deliverWeekly(k); });
+      S.weekly.list.forEach(w => { if (w.got < w.n) needs.push(w.id); });
+    }
     S.goals.slice(0, goalSlots()).forEach(g => { if ((S.inv[g.id] || 0) < g.n) needs.push(g.id); });
     const steps = [];
     for (const id of needs) { const st = stepFor(id); if (st && !steps.some(x => x.type === st.type && x.i === st.i)) steps.push(st); }
@@ -687,6 +693,63 @@ const G = (() => {
   function checkOrders() {
     const t = todayStr();
     if (!S.orders || S.orders.date !== t) { S.orders = genOrders(t); bump(); }
+    const wk = weekKey();
+    if (!S.weekly || S.weekly.week !== wk) { const am = S.weekly ? S.weekly.am : false; S.weekly = genWeekly(wk); S.weekly.am = am; bump(); }
+  }
+
+  /* ---------- Großauftrag der Woche ---------- */
+  function weekStart(d = new Date()) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+  function weekKey() { return todayStr(weekStart()); }
+  function weekLeft() { const e = weekStart(); e.setDate(e.getDate() + 7); return Math.max(0, (e - new Date()) / 1000); }
+  function genWeekly(week) {
+    const r = rng(week + 'zunftwoche');
+    const b = bestOre();
+    const ores = [], bars = [], wares = [];
+    for (let i = 0; i <= b; i++) {
+      ores.push('o' + i);
+      if (!ore(i).noBar) {
+        if (!actReq({ type: 'smelt', i })) bars.push('b' + i);
+        if (!actReq({ type: 'smith', i })) wares.push('w' + i);
+      }
+    }
+    const top = arr => arr.slice(-3);
+    const old = ores.slice(0, Math.max(1, ores.length - 2)).concat(bars.slice(0, Math.max(0, bars.length - 2)));
+    const second = wares.length && (!bars.length || r() < 0.5) ? top(wares) : bars.length ? top(bars) : null;
+    const cats = [top(ores)];
+    if (second) cats.push(second);
+    cats.push(old);
+    const workers = S.slots.length;
+    const used = {}, list = [];
+    cats.slice(0, 3).forEach(c => {
+      let id = c[Math.floor(r() * c.length)];
+      if (used[id]) id = c.find(x => !used[x]) || id;
+      if (used[id]) return;
+      used[id] = 1;
+      const it = item(id);
+      const base = (800 + Math.floor(r() * 1200)) * (1 + 0.4 * (workers - 1));
+      const n = Math.round(it.kind === 'ore' ? base : it.kind === 'bar' ? base / 3 : base / 10);
+      list.push({ id, n: Math.max(10, n), got: 0 });
+    });
+    let gold = 0; const xp = {};
+    list.forEach(w => { const it = item(w.id); gold += it.v * w.n * 4; xp[it.skill] = (xp[it.skill] || 0) + it.xp * w.n * 0.8; });
+    return { week, list, done: false, am: false, gold: Math.round(gold * set('preisFaktor')), xp };
+  }
+  function deliverWeekly(k) {
+    const W = S.weekly, w = W && W.list[k];
+    if (!w || W.done || w.got >= w.n) return 0;
+    const avail = S.keep[w.id] ? 0 : Math.max(0, (S.inv[w.id] || 0) - (S.minKeep[w.id] || 0));
+    const n = Math.min(avail, w.n - w.got);
+    if (n <= 0) return 0;
+    remItem(w.id, n); w.got += n; bump();
+    if (W.list.every(x => x.got >= x.n)) {
+      W.done = true;
+      const zf = 1 + 0.05 * S.up.zunft;
+      S.gold += W.gold * zf; S.stats.gold += W.gold * zf;
+      for (const s in W.xp) addXp(s, W.xp[s] * zf);
+      const finds = [rollFind(true, false, true), rollFind(true), rollFind(true)].filter(Boolean);
+      if (!REC) hooks.weekly(W, finds);
+    }
+    return n;
   }
   function deliver(k) {
     const o = S.orders.list[k];
@@ -903,7 +966,7 @@ const G = (() => {
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, deliverWeekly, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();
