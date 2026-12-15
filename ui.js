@@ -328,12 +328,44 @@
     h += `</div>`;
     return h;
   }
+  function weekLabel(key) {
+    const a = new Date(key + 'T00:00:00'), e = new Date(a); e.setDate(e.getDate() + 6);
+    const d = x => x.getDate() + '.' + (x.getMonth() + 1) + '.';
+    return a.getMonth() === e.getMonth() ? a.getDate() + '.–' + d(e) : d(a) + '–' + d(e);
+  }
+  const weekPct = w => w.list.reduce((t, x) => t + Math.min(1, x.got / x.n), 0) / w.list.length;
+  function histCard() {
+    const s = S(), H = s.weekHist || [];
+    const open = !!(s.ui && s.ui.open.whist);
+    let h = `<h2 class="fold" data-a="fold" data-sec="whist"><span class="arrow">${open ? '▾' : '▸'}</span> 📊 Wochenauswertung <span class="muted small" style="margin-left:auto">${H.length ? H.filter(w => w.done).length + ' von ' + H.length + ' erfüllt' : ''}</span></h2>`;
+    if (!open) return h;
+    h += `<div class="card">`;
+    if (!H.length) { h += `<div class="muted small">Noch keine abgeschlossene Woche. Die erste Auswertung erscheint am Montag, wenn der aktuelle Großauftrag endet.</div></div>`; return h; }
+    const times = H.filter(w => w.done && w.doneAt).map(w => (w.doneAt - new Date(w.week + 'T00:00:00')) / 1000);
+    const avg = H.reduce((t, w) => t + weekPct(w), 0) / H.length;
+    h += `<div class="stat"><span>Erfüllt</span><span>${H.filter(w => w.done).length} von ${H.length} Wochen</span></div>
+      <div class="stat"><span>Schnellste Erfüllung</span><span>${times.length ? G.fmtTime(Math.min(...times)) : '–'}</span></div>
+      <div class="stat"><span>Ø Erfüllung</span><span>${Math.round(avg * 100)} %</span></div></div>`;
+    H.forEach(w => {
+      const pct = weekPct(w);
+      h += `<div class="card hist ${w.done ? 'ok' : 'fail'}">
+        <div class="row"><b class="grow">${weekLabel(w.week)}</b>${w.done ? '<span class="check">✓ erfüllt</span>' : `<span class="bad">✗ ${Math.round(pct * 100)} %</span>`}</div>
+        <div class="muted small" style="margin:2px 0 6px">${w.done ? (w.doneAt ? 'in ' + G.fmtTime((w.doneAt - new Date(w.week + 'T00:00:00')) / 1000) : 'Zeit unbekannt') + ' · Belohnung ' + fmt(w.gold) + ' Gold' : 'nicht geschafft'}</div>`;
+      w.list.forEach(x => {
+        const it = G.item(x.id), p = Math.min(1, x.got / x.n);
+        h += `<div class="row small" style="gap:8px;margin-top:4px">${dot(it)}<span class="grow">${esc(it.name)}</span><span class="num muted">${fmt(x.got)} / ${fmt(x.n)} (${Math.round(p * 100)} %)</span></div>
+          <div class="bar small" style="margin:3px 0 0 28px"><div class="fill" style="width:${(p * 100).toFixed(1)}%"></div></div>`;
+      });
+      h += `</div>`;
+    });
+    return h;
+  }
   function vAuftraege() {
     const s = S();
     G.checkOrders();
     const o = s.orders;
     const zf = 1 + 0.05 * s.up.zunft;
-    let h = weeklyCard();
+    let h = weeklyCard() + histCard();
     h += `<div class="card"><h3>👑 Aufträge des Zwergenkönigs</h3>
       <div class="muted">Jeden Tag drei neue Aufträge – einer davon immer aus älteren Sohlen. Wenn du alle drei erfüllst, gibt es eine Bonustruhe.</div>
       <div class="muted small" style="margin-top:6px">Neue Aufträge in <span data-k="ordertime"></span></div></div>`;

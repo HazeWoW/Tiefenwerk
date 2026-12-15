@@ -22,7 +22,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.4.1';
+  const VERSION = '1.4.2';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -694,7 +694,15 @@ const G = (() => {
     const t = todayStr();
     if (!S.orders || S.orders.date !== t) { S.orders = genOrders(t); bump(); }
     const wk = weekKey();
-    if (!S.weekly || S.weekly.week !== wk) { const am = S.weekly ? S.weekly.am : false; S.weekly = genWeekly(wk); S.weekly.am = am; bump(); }
+    if (!S.weekly || S.weekly.week !== wk) {
+      const am = S.weekly ? S.weekly.am : false;
+      if (S.weekly) {
+        const W = S.weekly;
+        S.weekHist.unshift({ week: W.week, list: W.list.map(x => ({ id: x.id, n: x.n, got: x.got })), done: W.done, doneAt: W.doneAt || null, gold: W.gold });
+        if (S.weekHist.length > 52) S.weekHist.length = 52;
+      }
+      S.weekly = genWeekly(wk); S.weekly.am = am; bump();
+    }
   }
 
   /* ---------- Großauftrag der Woche ---------- */
@@ -742,7 +750,7 @@ const G = (() => {
     if (n <= 0) return 0;
     remItem(w.id, n); w.got += n; bump();
     if (W.list.every(x => x.got >= x.n)) {
-      W.done = true;
+      W.done = true; W.doneAt = Date.now();
       const zf = 1 + 0.05 * S.up.zunft;
       S.gold += W.gold * zf; S.stats.gold += W.gold * zf;
       for (const s in W.xp) addXp(s, W.xp[s] * zf);
@@ -901,7 +909,7 @@ const G = (() => {
     return { v: 1, gold: 0, xp: { bergbau: 0, schuerfen: 0, schmelzen: 0, schmieden: 0, handeln: 0 }, inv: {}, keep: {}, truhe: {}, seen: {},
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
-      trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {} }, queue: [], qIdx: 0, goals: [],
+      trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {} }, queue: [], qIdx: 0, goals: [], weekHist: [],
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };
   }

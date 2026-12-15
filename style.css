@@ -257,3 +257,7 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 .truhewert { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid #ffffff0a; }
 .weekly { border-color: #7a5a2a; }
 .weekly.done { opacity: .75; }
+
+/* 1.4.2 */
+.hist.ok { border-color: #4e6b33; }
+.hist.fail { border-color: #6b3428; }
