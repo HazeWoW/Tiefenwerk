@@ -1,5 +1,5 @@
 /* Offline-Speicher. Bei jedem Update die Versionsnummer erhöhen. */
-const CACHE = 'tiefenwerk-1.1.2';
+const CACHE = 'tiefenwerk-1.1.3';
 const FILES = ['./', 'index.html', 'style.css', 'game.js', 'ui.js', 'manifest.json',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 

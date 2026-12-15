@@ -21,7 +21,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.1.2';
+  const VERSION = '1.1.3';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -56,6 +56,11 @@ const G = (() => {
   const DEEP_NAMES = ['Glutstein', 'Schattenerz', 'Ätherit', 'Frostit', 'Magmit', 'Sturmerz', 'Nebelerz',
     'Blutstein', 'Mondsilber', 'Sonnenerz', 'Drachenerz', 'Kristallit', 'Leerenerz', 'Urgestein', 'Weltenerz'];
   const COAL = 3;
+  // Dauer steigt mit der Stufe: Basis × Faktor^Stufe, ab den Tiefenerzen +8 % pro Kreis
+  function tierTime(base, f, i) {
+    if (i < 10) return base * Math.pow(f, i);
+    return base * Math.pow(f, 9) * Math.pow(1.08, i - 9);
+  }
   const _ore = {};
   function ore(i) {
     if (_ore[i]) return _ore[i];
@@ -69,6 +74,7 @@ const G = (() => {
       o.ware = nm + '-Artefakt';
     }
     o.i = i;
+    o.t = tierTime(6, 1.15, i);
     o.lamp = Math.floor(i / 2);
     if (!o.noBar) {
       if (o.n.includes(' ')) o.bar = o.n + '-Barren';
@@ -149,7 +155,7 @@ const G = (() => {
   let S = null;
   let rev = 1;
   let REC = null;
-  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {} };
+  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {} };
 
   /* ---------- Hilfen ---------- */
   const set = k => (S && S.settings[k] != null && S.settings[k] !== '' ? +S.settings[k] : DEFAULTS[k]);
@@ -204,12 +210,12 @@ const G = (() => {
         const inp = {}; inp['o' + i] = 2; if (o.fuel) inp['o' + COAL] = o.fuel;
         const al = i >= ORE_BASE.length ? ['b' + (i - 3), 1] : BAR_ALLOY[i];
         if (al) inp[al[0]] = (inp[al[0]] || 0) + al[1];
-        r = { id, name: o.bar, kind: 'bar', skill: 'schmelzen', xp: o.xp * 2, c: o.c, i, lvl: o.lvl, m: o.m, inp };
+        r = { id, name: o.bar, kind: 'bar', skill: 'schmelzen', xp: o.xp * 2, c: o.c, i, lvl: o.lvl, m: o.m, inp, t: tierTime(5, 1.18, i) };
       } else {
         const inp = {}; inp['b' + i] = 2;
         const pt = i >= ORE_BASE.length ? ['w' + (i - 3), 1] : WARE_PART[i];
         if (pt) inp[pt[0]] = (inp[pt[0]] || 0) + pt[1];
-        r = { id, name: o.ware, kind: 'ware', skill: 'schmieden', xp: o.xp * 4, c: o.c, i, lvl: o.lvl, m: o.m, inp };
+        r = { id, name: o.ware, kind: 'ware', skill: 'schmieden', xp: o.xp * 4, c: o.c, i, lvl: o.lvl, m: o.m, inp, t: tierTime(7, 1.2, i) };
       }
       if (r.inp) { let v = 0; for (const x in r.inp) v += item(x).v * r.inp[x]; r.v = Math.round(v * 1.5); }
     }
@@ -271,8 +277,8 @@ const G = (() => {
   function duration(act, idx) {
     const tempo = set('tempo') * (idx ? 1 + 0.02 * S.up.bier : 1);
     if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (1 + 0.01 * S.up.schleifstein) * bonus('bergbau') * tempo);
-    if (act.type === 'smelt') return 5 / (ofen(S.up.ofen).mult * (1 + 0.02 * S.up.blasebalg) * bonus('schmelzen') * tempo);
-    return 7 / (amboss(S.up.amboss).mult * (1 + 0.02 * S.up.zange) * bonus('schmieden') * tempo);
+    if (act.type === 'smelt') return item('b' + act.i).t / (ofen(S.up.ofen).mult * (1 + 0.02 * S.up.blasebalg) * bonus('schmelzen') * tempo);
+    return item('w' + act.i).t / (amboss(S.up.amboss).mult * (1 + 0.02 * S.up.zange) * bonus('schmieden') * tempo);
   }
   function bestOre() {
     let b = 0;
@@ -308,6 +314,7 @@ const G = (() => {
     if (!S.seen[f.id]) { S.seen[f.id] = 0; bump(); }
     S.seen[f.id]++;
     S.stats.finds++;
+    if (!REC) { const v = f.v * priceMult(); hooks.prod(v, S.fsell[f.id] ? v : 0); }
     addXp('schuerfen', f.v * 0.6);
     if (REC) REC.finds[f.id] = (REC.finds[f.id] || 0) + 1; else hooks.find(f);
     return f;
@@ -324,6 +331,7 @@ const G = (() => {
       n = Math.min(n, space);
       addItem('o' + a.i, n);
       S.stats.mined += n;
+      if (!REC) { const v = o.v * n * priceMult(); hooks.prod(v, free('o' + a.i) > 0 ? v : 0); }
       if (REC) REC.items['o' + a.i] = (REC.items['o' + a.i] || 0) + n; else hooks.gain(idx, 'o' + a.i, n);
       addXp('bergbau', o.xp * xpm);
       addXp('schuerfen', o.xp * 0.4 * xpm);
@@ -335,8 +343,10 @@ const G = (() => {
     const inp = Object.assign({}, it.inp);
     if (inp['o' + COAL] && a.type === 'smelt' && Math.random() < 0.04 * S.up.schaufel) delete inp['o' + COAL];
     for (const k in inp) if ((S.inv[k] || 0) < inp[k]) return 'Braucht ' + inp[k] + '× ' + item(k).name;
-    for (const k in inp) remItem(k, inp[k]);
+    let inV = 0;
+    for (const k in inp) { inV += item(k).v * inp[k]; remItem(k, inp[k]); }
     addItem(id, 1);
+    if (!REC) { const v = Math.max(0, it.v - inV) * priceMult(); hooks.prod(v, free(id) > 0 ? v : 0); }
     if (REC) REC.items[id] = (REC.items[id] || 0) + 1; else hooks.gain(idx, id, 1);
     addXp(it.skill, it.xp * xpm);
     return '';
@@ -377,14 +387,19 @@ const G = (() => {
     if (REC) REC.gold += g;
     return g;
   }
+  // Wie viele Stück dürfen verkauft werden? (🔒 = keins, sonst alles über dem Mindestbestand)
+  function free(id) {
+    if (S.keep[id]) return 0;
+    return Math.max(0, (S.inv[id] || 0) - (S.minKeep[id] || 0));
+  }
   function hasSellable() {
-    for (const id in S.inv) if (!S.keep[id]) return true;
+    for (const id in S.inv) if (free(id) > 0) return true;
     for (const id in S.truhe) if (S.fsell[id]) return true;
     return false;
   }
   function sellAll() {
     let g = 0;
-    for (const id of Object.keys(S.inv)) if (!S.keep[id]) g += sell(id, S.inv[id], true);
+    for (const id of Object.keys(S.inv)) { const n = free(id); if (n > 0) g += sell(id, n, true); }
     for (const id of Object.keys(S.truhe)) if (S.fsell[id]) g += sellFind(id, S.truhe[id]);
     return g;
   }
@@ -413,10 +428,11 @@ const G = (() => {
   }
   function sellOneAuto() {
     let best = null, bv = Infinity;
-    for (const id in S.inv) { if (S.keep[id]) continue; const v = item(id).v; if (v < bv) { bv = v; best = id; } }
+    for (const id in S.inv) { if (free(id) <= 0) continue; const v = item(id).v; if (v < bv) { bv = v; best = id; } }
     for (const id in S.truhe) { if (!S.fsell[id]) continue; const v = FIND_BY[id].v; if (v < bv) { bv = v; best = id; } }
     if (!best) return false;
-    if (FIND_BY[best]) sellFind(best, 1); else sell(best, 1, true);
+    const g = FIND_BY[best] ? sellFind(best, 1) : sell(best, 1, true);
+    if (!REC) hooks.autosold(g);
     return true;
   }
 
@@ -615,7 +631,7 @@ const G = (() => {
     return { v: 1, gold: 0, xp: { bergbau: 0, schuerfen: 0, schmelzen: 0, schmieden: 0, handeln: 0 }, inv: {}, keep: {}, truhe: {}, seen: {},
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
-      trip: null, fsell: {},
+      trip: null, fsell: {}, minKeep: {},
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };
   }
@@ -672,7 +688,7 @@ const G = (() => {
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();

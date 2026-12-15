@@ -199,7 +199,7 @@
       <div class="row"><div class="grow"><h3>Rucksack</h3><div class="muted"><span data-k="sack"></span> Plätze belegt</div></div></div>
       <div class="bar" style="margin-top:8px"><div class="fill" data-p="sack"></div></div>
       <button class="btn gold big" style="margin-top:10px" data-a="sellall" data-trip="1"><span data-k="tripbtn"></span></button>
-      <div class="muted small" style="margin-top:8px">🔒 = behalten. Wird weder beim Gang zum Händler noch vom Transport verkauft.</div></div>`;
+      <div class="muted small" style="margin-top:8px">🔒 = alles behalten. „min.“ = Mindestbestand: nur was darüber liegt, wird verkauft. Beides gilt für den Gang zum Händler und den Transport.</div></div>`;
     if (!ids.length) h += `<div class="card"><div class="muted">Dein Rucksack ist leer.</div></div>`;
     ['ore', 'bar', 'ware'].forEach(kind => {
       const list = ids.filter(id => G.item(id).kind === kind);
@@ -210,9 +210,10 @@
         const k = !!s.keep[id];
         const u = G.uses(id);
         h += `<div class="item ${s.inv[id] ? '' : 'zero'}">${dot(it)}
-          <div class="grow"><div>${esc(it.name)} <span class="goldtxt num">× <span data-k="inv:${id}"></span></span></div>
+          <div class="grow"><div>${esc(it.name)} <span class="goldtxt num">× <span data-k="inv:${id}"></span></span>${s.minKeep[id] ? ` <span class="muted small">(min. ${fmt(s.minKeep[id])})</span>` : ''}</div>
           <div class="muted small">${fmt(G.sellPrice(id))} Gold pro Stück</div>
           ${u.length ? `<div class="uses small">Gebraucht für: ${esc(u.slice(0, 4).join(', '))}${u.length > 4 ? ' …' : ''}</div>` : ''}</div>
+          <button class="lock minbtn ${s.minKeep[id] ? 'on' : ''}" data-a="min" data-id="${id}">min.${s.minKeep[id] ? ' ' + fmt(s.minKeep[id]) : ''}</button>
           <button class="lock ${k ? 'on' : ''}" data-a="keep" data-id="${id}">${k ? '🔒' : '🔓'}</button></div>`;
       });
       h += `</div>`;
@@ -425,8 +426,31 @@
   }
   function sellValue() {
     const s = S(); let g = 0;
-    for (const id in s.inv) if (!s.keep[id]) g += G.sellPrice(id) * s.inv[id];
+    for (const id in s.inv) g += G.sellPrice(id) * G.free(id);
+    for (const id in s.truhe) if (s.fsell[id]) g += G.FIND_BY[id].v * G.priceMult() * s.truhe[id];
     return g;
+  }
+  /* ---------- Gold pro Minute (gleitend, letzte 5 Minuten) ---------- */
+  const WIN = 300000, RSTART = Date.now();
+  const rate = { prod: [], free: [], auto: [] };
+  const push = (arr, v) => { if (v > 0) arr.push([Date.now(), v]); };
+  G.hooks.prod = (v, fv) => { push(rate.prod, v); push(rate.free, fv); };
+  G.hooks.autosold = g => push(rate.auto, g);
+  function perMin(arr) {
+    const now = Date.now();
+    while (arr.length && arr[0][0] < now - WIN) arr.shift();
+    const span = Math.min(WIN, now - RSTART);
+    if (span < 20000) return null;
+    let sum = 0; for (const x of arr) sum += x[1];
+    return sum / span * 60000;
+  }
+  function rateText(k) {
+    const s = S();
+    let v;
+    if (k === 'prod') v = perMin(rate.prod);
+    else v = s.up.transport && s.autoSell ? perMin(rate.auto) : perMin(rate.free);
+    if (v == null) return '…';
+    return '+' + fmt(v) + '/min';
   }
   function untilMidnight() {
     const n = new Date(), m = new Date(n); m.setHours(24, 0, 0, 0);
@@ -450,6 +474,7 @@
       case 'transper': { const p = G.transPer() / G.set('tempo'); return p < 10 ? p.toFixed(1).replace('.', ',') + ' s' : G.fmtTime(p); }
       case 'trans': { const p = G.transPer(); if (!p) return ''; if (!s.autoSell) return '⏸ Pausiert'; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
       case 'ordertime': return untilMidnight();
+      case 'rate': return rateText(b);
       case 'buyable': { const n = buyCache[b] || 0; return n ? n + ' kaufbar' : ''; }
     }
     return '';
@@ -586,11 +611,27 @@
     const s = S(), sl = s.slots[idx];
     const best = G.bestOre();
     const cur = sl.act || {};
+    const secs = d => d < 10 ? d.toFixed(1).replace('.', ',') + ' s' : G.fmtTime(d);
+    const possible = it => {
+      let n = Infinity, lim = null;
+      for (const k in it.inp) { const c = Math.floor((s.inv[k] || 0) / it.inp[k]); if (c < n) { n = c; lim = k; } }
+      if (n <= 0) return `<span class="bad">möglich: 0 – es fehlt ${esc(G.item(lim).name)}</span>`;
+      const cnt = Object.keys(it.inp).length;
+      return `<span class="good">möglich: ${fmt(n)}×</span>${cnt > 1 ? ` · ${esc(G.item(lim).name)} reicht nur für ${fmt(n)}` : ''}`;
+    };
     const opt = (type, i, title, sub, it) => {
       const r = G.actReq({ type, i });
       const on = cur.type === type && cur.i === i;
+      let info = '';
+      if (!r) {
+        const d = G.duration({ type, i }, idx);
+        if (type === 'mine') {
+          const space = Math.max(0, G.capacity() - G.invCount());
+          info = `<span class="${space ? 'good' : 'bad'}">Platz für ${fmt(space)}</span> · ca. ${(60 / d * (1 + G.doubleChance())).toFixed(1).replace('.', ',')}/min · ${secs(d)} pro Schlag`;
+        } else info = possible(it) + ` · ${secs(d)} pro Stück`;
+      }
       return `<div class="opt ${on ? 'on' : ''} ${r ? 'locked' : ''}" data-a="assign" data-slot="${idx}" data-type="${type}" data-i="${i}">
-        ${dot(it)}<div class="grow"><div>${esc(title)}</div><div class="muted small">${r ? '🔒 ' + esc(r) : esc(sub)}</div></div>${on ? '✓' : ''}</div>`;
+        ${dot(it)}<div class="grow"><div>${esc(title)}</div><div class="muted small">${r ? '🔒 ' + esc(r) : esc(sub)}</div>${info ? `<div class="small poss">${info}</div>` : ''}</div>${on ? '✓' : ''}</div>`;
     };
     let h = `<div class="sheethead"><h2>${idx === 0 ? 'Was machst du?' : esc(sl.name) + ' soll …'}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>`;
     h += `<h3 style="margin:10px 4px">⛏️ Bergbau</h3>`;
@@ -614,6 +655,24 @@
     }
     h += `<div class="muted small" style="margin:12px 4px 0">Schmelzen und Schmieden nehmen das Material aus dem Rucksack. Stell es mit 🔒 auf „behalten“, damit es nicht verkauft wird.</div>`;
     openModal(h);
+  }
+
+  function minModal(id) {
+    const s = S(), it = G.item(id);
+    openModal(`<div class="sheethead"><h2>Mindestbestand</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+      <div class="row" style="margin:6px 4px 12px">${dot(it)}<div class="grow"><b>${esc(it.name)}</b><div class="muted small">Im Rucksack: ${fmt(s.inv[id] || 0)}</div></div></div>
+      <div class="muted small" style="margin:0 4px 10px">So viele bleiben immer im Rucksack. Verkauft wird nur, was darüber liegt. Schmelzen, Schmieden, Aufträge und Verbesserungen dürfen das Material trotzdem verbrauchen.</div>
+      <div class="minrow">
+        <button class="btn" data-a="minstep" data-step="-10">−10</button>
+        <button class="btn" data-a="minstep" data-step="-1">−1</button>
+        <input id="minval" type="number" inputmode="numeric" min="0" value="${s.minKeep[id] || 0}">
+        <button class="btn" data-a="minstep" data-step="1">+1</button>
+        <button class="btn" data-a="minstep" data-step="10">+10</button>
+      </div>
+      <div class="row" style="gap:8px;margin-top:14px">
+        <button class="btn gold big" data-a="minsave" data-id="${id}">Speichern</button>
+        ${s.minKeep[id] ? `<button class="btn ghost" data-a="minclear" data-id="${id}">Entfernen</button>` : ''}
+      </div>`);
   }
 
   function reportModal(r) {
@@ -678,6 +737,14 @@
         G.assign(+d.slot, act); closeModal(); break;
       }
       case 'sellall': { const r = G.startTrip(); if (r) toast(esc(r)); break; }
+      case 'min': minModal(d.id); break;
+      case 'minstep': { const el = $('#minval'); el.value = Math.max(0, (parseInt(el.value, 10) || 0) + +d.step); break; }
+      case 'minsave': {
+        const v = Math.max(0, parseInt($('#minval').value, 10) || 0);
+        if (v) s.minKeep[d.id] = v; else delete s.minKeep[d.id];
+        G.bump(); closeModal(); break;
+      }
+      case 'minclear': delete s.minKeep[d.id]; G.bump(); closeModal(); break;
       case 'keep': s.keep[d.id] = !s.keep[d.id]; if (!s.keep[d.id]) delete s.keep[d.id]; G.bump(); break;
       case 'fsell': s.fsell[d.id] = !s.fsell[d.id]; if (!s.fsell[d.id]) delete s.fsell[d.id]; G.bump(); break;
       case 'fsellall': {
