@@ -212,3 +212,11 @@ textarea { width: 100%; min-height: 80px; background: #0d0907; color: var(--text
 .uses { color: #b9a37c; margin-top: 2px; }
 .oldtag { font-size: 11px; color: #2a1a08; background: #b9a37c; border-radius: 6px; padding: 1px 6px; vertical-align: 2px; }
 .smallup h3 { color: var(--text); }
+
+/* 1.1.2 */
+h2.fold { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 10px 4px; margin: 6px 0 4px; border-bottom: 1px solid var(--line); }
+h2.fold:active { opacity: .7; }
+h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
+.buyable { margin-left: auto; font: 600 12px -apple-system, system-ui, sans-serif; color: #1d2a10; background: var(--good); border-radius: 10px; padding: 2px 8px; }
+.buyable:empty { display: none; }
+.item.zero > :not(.lock) { opacity: .45; }

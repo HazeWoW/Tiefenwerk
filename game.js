@@ -21,7 +21,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.1.1';
+  const VERSION = '1.1.2';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -371,7 +371,7 @@ const G = (() => {
     n = Math.min(n, S.truhe[id] || 0);
     if (n <= 0) return 0;
     const g = FIND_BY[id].v * priceMult() * n;
-    S.truhe[id] -= n; if (S.truhe[id] <= 0) { delete S.truhe[id]; delete S.fsell[id]; bump(); }
+    S.truhe[id] -= n; if (S.truhe[id] <= 0) { delete S.truhe[id]; bump(); }
     S.gold += g; S.stats.gold += g;
     addXp('handeln', g * 0.25);
     if (REC) REC.gold += g;
@@ -414,8 +414,9 @@ const G = (() => {
   function sellOneAuto() {
     let best = null, bv = Infinity;
     for (const id in S.inv) { if (S.keep[id]) continue; const v = item(id).v; if (v < bv) { bv = v; best = id; } }
+    for (const id in S.truhe) { if (!S.fsell[id]) continue; const v = FIND_BY[id].v; if (v < bv) { bv = v; best = id; } }
     if (!best) return false;
-    sell(best, 1, true);
+    if (FIND_BY[best]) sellFind(best, 1); else sell(best, 1, true);
     return true;
   }
 
@@ -616,7 +617,7 @@ const G = (() => {
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
       trip: null, fsell: {},
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
-      last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false };
+      last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };
   }
   function merge(base, x) {
     for (const k in base) {

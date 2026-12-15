@@ -193,7 +193,8 @@
   const KIND_TITLE = { ore: 'Erze', bar: 'Barren', ware: 'Waren' };
   function vRucksack() {
     const s = S();
-    const ids = Object.keys(s.inv).sort((a, b) => (KIND_ORDER[G.item(a).kind] - KIND_ORDER[G.item(b).kind]) || (+a.slice(1) - +b.slice(1)));
+    const all = new Set(Object.keys(s.inv).concat(Object.keys(s.seen).filter(id => 'obw'.includes(id[0]))));
+    const ids = [...all].sort((a, b) => (KIND_ORDER[G.item(a).kind] - KIND_ORDER[G.item(b).kind]) || (+a.slice(1) - +b.slice(1)));
     let h = `<div class="card">
       <div class="row"><div class="grow"><h3>Rucksack</h3><div class="muted"><span data-k="sack"></span> Plätze belegt</div></div></div>
       <div class="bar" style="margin-top:8px"><div class="fill" data-p="sack"></div></div>
@@ -208,7 +209,7 @@
         const it = G.item(id);
         const k = !!s.keep[id];
         const u = G.uses(id);
-        h += `<div class="item">${dot(it)}
+        h += `<div class="item ${s.inv[id] ? '' : 'zero'}">${dot(it)}
           <div class="grow"><div>${esc(it.name)} <span class="goldtxt num">× <span data-k="inv:${id}"></span></span></div>
           <div class="muted small">${fmt(G.sellPrice(id))} Gold pro Stück</div>
           ${u.length ? `<div class="uses small">Gebraucht für: ${esc(u.slice(0, 4).join(', '))}${u.length > 4 ? ' …' : ''}</div>` : ''}</div>
@@ -216,14 +217,18 @@
       });
       h += `</div>`;
     });
-    const fids = G.FINDS.map(f => f.id).filter(id => s.truhe[id]);
+    const fids = G.FINDS.map(f => f.id).filter(id => s.truhe[id] || s.seen[id]);
     h += `<h2>Schatztruhe</h2><div class="card">`;
     if (!fids.length) h += `<div class="muted">Noch keine Funde. Beim Abbauen findest du ab und zu Edelsteine und Fossilien. Die Truhe hat unbegrenzt Platz.</div>`;
-    else h += `<div class="muted small" style="margin-bottom:4px">Mit 💰 markierte Funde nimmst du beim nächsten Gang zum Händler mit.</div>`;
+    else {
+      const allOn = fids.every(id => s.fsell[id]);
+      h += `<div class="row" style="margin-bottom:4px"><div class="grow muted small">Mit 💰 markierte Funde dürfen verkauft werden – beim Gang zum Händler und vom Transport.</div>
+        <button class="btn tiny ghost" data-a="fsellall">${allOn ? 'Alle abwählen' : 'Alle markieren'}</button></div>`;
+    }
     fids.forEach(id => {
       const f = G.FIND_BY[id];
       const on = !!s.fsell[id];
-      h += `<div class="item">${dot({ kind: f.kind, c: f.c || '#d9c7a3' })}
+      h += `<div class="item ${s.truhe[id] ? '' : 'zero'}">${dot({ kind: f.kind, c: f.c || '#d9c7a3' })}
         <div class="grow"><div>${esc(f.n)} <span class="goldtxt num">× <span data-k="truhe:${id}"></span></span></div>
         <div class="muted small">${fmt(f.v * G.priceMult())} Gold pro Stück</div></div>
         <button class="lock ${on ? 'on' : ''}" data-a="fsell" data-id="${id}">${on ? '💰 mit' : '💰'}</button></div>`;
@@ -242,7 +247,9 @@
     const list = G.shopList();
     G.SECTIONS.forEach(([sec, title]) => {
       const es = list.filter(e => e.sec === sec);
-      h += `<h2>${title}</h2>`;
+      const open = !!(s.ui && s.ui.open[sec]);
+      h += `<h2 class="fold" data-a="fold" data-sec="${sec}"><span class="arrow">${open ? '▾' : '▸'}</span> ${title} <span class="buyable" data-k="buyable:${sec}"></span></h2>`;
+      if (!open) return;
       es.forEach(e => {
         if (e.maxed) {
           h += `<div class="card shop ${e.small ? 'smallup' : ''}"><div class="row"><div class="grow"><h3>${esc(e.title)}</h3><div class="muted small">${esc(e.d || e.cur)}</div></div><span class="check">✓ ${e.small ? esc(e.cur) : 'Max.'}</span></div></div>`;
@@ -443,6 +450,7 @@
       case 'transper': { const p = G.transPer() / G.set('tempo'); return p < 10 ? p.toFixed(1).replace('.', ',') + ' s' : G.fmtTime(p); }
       case 'trans': { const p = G.transPer(); if (!p) return ''; if (!s.autoSell) return '⏸ Pausiert'; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
       case 'ordertime': return untilMidnight();
+      case 'buyable': { const n = buyCache[b] || 0; return n ? n + ' kaufbar' : ''; }
     }
     return '';
   }
@@ -460,8 +468,19 @@
     }
     return 0;
   }
+  let buyCache = {};
+  function canBuy(e, s) {
+    if (e.maxed) return false;
+    const smithOk = e.smith && !e.smith.req && (s.inv[e.smith.id] || 0) >= e.smith.n;
+    const buyOk = !e.req && s.gold >= e.price && e.mats.every(([id, n]) => (s.inv[id] || 0) >= n);
+    return buyOk || smithOk;
+  }
   function refresh(instant) {
     const s = S();
+    if (document.querySelector('[data-k^="buyable:"]')) {
+      buyCache = {};
+      G.shopList().forEach(e => { if (canBuy(e, s)) buyCache[e.sec] = (buyCache[e.sec] || 0) + 1; });
+    }
     document.querySelectorAll('[data-k]').forEach(el => {
       const v = val(el.dataset.k);
       if (el.dataset.k.startsWith('lvl:')) { if (el.innerHTML !== v) el.innerHTML = v; }
@@ -661,6 +680,13 @@
       case 'sellall': { const r = G.startTrip(); if (r) toast(esc(r)); break; }
       case 'keep': s.keep[d.id] = !s.keep[d.id]; if (!s.keep[d.id]) delete s.keep[d.id]; G.bump(); break;
       case 'fsell': s.fsell[d.id] = !s.fsell[d.id]; if (!s.fsell[d.id]) delete s.fsell[d.id]; G.bump(); break;
+      case 'fsellall': {
+        const ids = G.FINDS.map(f => f.id).filter(id => s.truhe[id] || s.seen[id]);
+        const allOn = ids.every(id => s.fsell[id]);
+        ids.forEach(id => { if (allOn) delete s.fsell[id]; else s.fsell[id] = true; });
+        G.bump(); break;
+      }
+      case 'fold': s.ui = s.ui || { open: {} }; s.ui.open[d.sec] = !s.ui.open[d.sec]; G.bump(); break;
       case 'buy': { const r = G.buy(d.key); if (r) toast(esc(r)); else toast('✔ Gekauft!', 'gold'); break; }
       case 'smith': { const r = G.buy(d.key, true); if (r) toast(esc(r)); else toast('⚒️ Geschmiedet!', 'gold'); break; }
       case 'foreman': s.autoBest = !s.autoBest; G.bump(); break;
