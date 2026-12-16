@@ -169,8 +169,8 @@
         const lv = G.researched('lagerverwalter');
         const mg = lv && sl.managed;
         h += `<div class="item" style="display:block">
-          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="htitle">${esc(helperTitle(sl))}</span><div class="muted small oneline" data-k="hact:${i}"></div>${mg ? '<div class="muted small">📋 vom Lagerverwalter eingeteilt</div>' : ''}</div>
-          ${lv ? `<button class="lock" data-a="fach" data-i="${i}">${FACH[sl.fach || 'all'][0]}</button><button class="lock ${mg ? 'on' : ''}" data-a="managed" data-i="${i}">📋</button>` : ''}
+          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="htitle">${esc(helperTitle(sl))}</span><div class="muted small oneline" data-k="hact:${i}"></div>${mg ? `<div class="muted small">${EINSATZ[sl.einsatz || 'alles'][0]} Einsatz: ${EINSATZ[sl.einsatz || 'alles'][1]}</div>` : ''}</div>
+          ${lv ? `<button class="lock" data-a="fach" data-i="${i}">${FACH[sl.fach || 'all'][0]}</button><button class="lock ${mg ? 'on' : ''}" data-a="einsatz" data-i="${i}">${EINSATZ[sl.einsatz || 'frei'][0]}</button>` : ''}
           ${mg ? '' : `<button class="btn tiny" data-a="pick" data-i="${i}">Ändern</button>`}</div>
           <div class="bar small work" style="margin:6px 0 3px"><div class="fill" data-p="slot:${i}"></div></div>
           <div class="muted small" data-k="slotst:${i}"></div>
@@ -220,7 +220,7 @@
         const k = !!s.keep[id];
         const u = G.uses(id);
         h += `<div class="item ${s.inv[id] ? '' : 'zero'}">${dot(it)}
-          <div class="grow" ${it.kind !== 'ore' ? `data-a="chain" data-id="${id}"` : ''}><div>${esc(it.name)}${it.kind !== 'ore' ? ' <span class="muted small">🔗</span>' : ''} <span class="goldtxt num">× <span data-k="inv:${id}"></span></span>${s.minKeep[id] ? ` <span class="muted small">(min. ${fmt(s.minKeep[id])})</span>` : ''}</div>
+          <div class="grow" ${it.kind !== 'ore' ? `data-a="chain" data-id="${id}"` : ''}><div>${esc(it.name)}${it.kind !== 'ore' ? ' <span class="muted small">🔗</span>' : ''} <span class="goldtxt num">× <span data-k="inv:${id}"></span></span>${s.minKeep[id] ? ` <span class="muted small">(min. ${fmt(s.minKeep[id])})</span>` : ''}${s.chainRes && s.chainRes[id] && G.researched('lagerverwalter') ? ` <span class="small uses">📦 für Lagerziel: ${fmt(s.chainRes[id])}</span>` : ''}</div>
           <div class="muted small">${fmt(G.sellPrice(id))} Gold pro Stück</div>
           ${u.length ? `<div class="uses small">Gebraucht für: ${esc(u.slice(0, 4).join(', '))}${u.length > 4 ? ' …' : ''}</div>` : ''}</div>
           <button class="lock minbtn ${s.minKeep[id] ? 'on' : ''}" data-a="min" data-id="${id}">min.${s.minKeep[id] ? ' ' + fmt(s.minKeep[id]) : ''}</button>
@@ -567,7 +567,8 @@
       case 'wl': return fmt(G.weekLoadable(+b));
       case 'wp': { const w = s.weekly && s.weekly.list[+b]; return w && w.pend ? ' · 🚶 ' + fmt(w.pend) + ' unterwegs' : ''; }
       case 'amtrip': { const t = s.amTrip; return t ? '🚶 Der Auftragsmeister ist auf dem Weg zum König (noch ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) + ').' : ''; }
-      case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? 'wartet auf Material' : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · Fach ' + FACH[sl.fach][1] : '') : ''; }
+      case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · Fach ' + FACH[sl.fach][1] : '') : ''; }
+      case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
       case 'pact': return actText(s.slots[0].act, true);
       case 'tvalue': case 'tmark': { let g = 0; for (const id in s.truhe) if (a === 'tvalue' || s.fsell[id]) g += G.FIND_BY[id].v * G.priceMult() * s.truhe[id]; return fmt(g); }
@@ -822,6 +823,16 @@
   /* ---------- Gehilfen ---------- */
   const HCATS = [['abbau', '⛏️', 'Abbau', 'im Abbau'], ['schmelzen', '🔥', 'Schmelzen', 'im Schmelzen'], ['schmieden', '⚒️', 'Schmieden', 'im Schmieden'], ['schleifen', '💍', 'Schleifen', 'im Schleifen']];
   const FACH = { all: ['🔄', 'Alles'], abbau: ['⛏️', 'Abbau'], schmelzen: ['🔥', 'Schmelzen'], schmieden: ['⚒️', 'Schmieden'], schleifen: ['💍', 'Schleifen'] };
+  const EINSATZ = { frei: ['🧑', 'Frei – du teilst ihn selbst ein'], lager: ['📦', 'Lagerziele'], tag: ['👑', 'Tagesaufträge'], gross: ['🏛️', 'Großauftrag'], alles: ['🔄', 'Alles verwalten'] };
+  function einsatzModal(i) {
+    const s = S(), sl = s.slots[i], cur = sl.einsatz || 'frei';
+    let h = `<div class="sheethead"><h2>Einsatz: ${esc(sl.name)}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+      <div class="muted small" style="margin:0 4px 10px">Wofür der Lagerverwalter ihn einsetzt. Ist in seinem Bereich nichts zu tun, hilft er anderswo aus – zuerst in seiner stärksten Tätigkeit. Sein Fach gilt dabei weiter.</div>`;
+    Object.entries(EINSATZ).forEach(([e, [ic, n]]) => {
+      h += `<div class="opt ${cur === e ? 'on' : ''}" data-a="seteinsatz" data-i="${i}" data-e="${e}"><span style="font-size:20px">${ic}</span><div class="grow">${n}</div>${cur === e ? '✓' : ''}</div>`;
+    });
+    openModal(h);
+  }
   function fachModal(i) {
     const s = S(), sl = s.slots[i], cur = sl.fach || 'all';
     let h = `<div class="sheethead"><h2>Fach: ${esc(sl.name)}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
@@ -894,7 +905,8 @@
     const managed = s.slots.filter((sl, i) => i > 0 && sl.managed).length;
     let h = `<h2>📦 Lagerverwalter</h2><div class="card">
       <div class="muted small" data-k="amtrip" style="margin-bottom:4px;color:var(--gold)"></div>
-      <div class="muted small" style="margin-bottom:6px">Gehilfen mit 📋 (${managed} von ${s.slots.length - 1}) teilt er selbst ein – streng nach Reihenfolge: erst Ziel 1, dann 2 usw. Ein niedrigeres Ziel bekommt nur Gehilfen und Material, die das höhere gerade nicht braucht. Jeder Auftrag geht an den Gehilfen mit der höchsten Stufe darin. Was unter dem Ziel liegt, wird nicht verkauft.${G.researched('auftragsmeister') ? ' 👑 Der Auftragsmeister gibt alle Auftragsziele selbst beim König ab.' : ' Auftragsziele (👑/🏛️) gibst du selbst ab.'}</div>`;
+      <div class="small mgrinfo" data-k="mgrinfo"></div>
+      <div class="muted small" style="margin-bottom:6px">Gehilfen mit Einsatzbereich (${managed} von ${s.slots.length - 1}) teilt er selbst ein – streng nach Reihenfolge: erst Ziel 1, dann 2 usw. Ohne Arbeit im eigenen Bereich helfen sie anderswo aus, nach ihren stärksten Tätigkeiten. Abgebaut wird im richtigen Verhältnis und nur so viel, wie in den Rucksack passt. Ein niedrigeres Ziel bekommt nur Gehilfen und Material, die das höhere gerade nicht braucht. Jeder Auftrag geht an den Gehilfen mit der höchsten Stufe darin. Was unter dem Ziel liegt und alle Zutaten aktiver Ziele werden nicht verkauft.${G.researched('auftragsmeister') ? ' 👑 Der Auftragsmeister gibt alle Auftragsziele selbst beim König ab.' : ' Auftragsziele (👑/🏛️) gibst du selbst ab.'}</div>`;
     s.goals.forEach((g, k) => {
       const it = G.item(g.id), off = k >= max;
       h += `<div class="item" style="display:block;${off ? 'opacity:.45' : ''}">
@@ -1188,7 +1200,8 @@
         G.qSync(); G.bump(); break;
       }
       case 'qreset': G.qReset(); toast('↺ Schichtplan startet von vorn'); break;
-      case 'managed': { const sl = s.slots[+d.i]; sl.managed = !sl.managed; G.bump(); break; }
+      case 'einsatz': einsatzModal(+d.i); break;
+      case 'seteinsatz': { const sl = s.slots[+d.i]; sl.einsatz = d.e; sl.managed = d.e !== 'frei'; sl.fin = true; sl.wait = false; if (!sl.managed && !sl.act) sl.act = { type: 'mine', i: G.bestOre() }; G.bump(); closeModal(); toast(`🧔 ${esc(sl.name)}: ${EINSATZ[d.e][1]}`); break; }
       case 'gnew': goalPickModal(); break;
       case 'glink': { const r = G.linkGoal(d.kind, +d.r); toast(r === 'removed' ? '📦 Vom Lagerverwalter entfernt' : r ? esc(r) : '📦 Lagerverwalter produziert dafür (ganz oben in der Liste)'); break; }
       case 'gpick': goalAmountModal(d.id); break;

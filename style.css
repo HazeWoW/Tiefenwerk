@@ -285,3 +285,4 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 .ctab-h { color: var(--muted); border-top: 0; font-size: 11px; }
 .ctab span { white-space: nowrap; }
 .btn.big { white-space: normal; }
+.mgrinfo { color: var(--muted); margin-bottom: 6px; padding: 6px 8px; background: #0004; border-radius: 8px; }
