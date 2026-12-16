@@ -26,7 +26,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.2';
+  const VERSION = '1.6.3';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -975,6 +975,10 @@ const G = (() => {
     if (S.sellGoal && S.sellGoal.id) needs.push({ id: S.sellGoal.id, q: 10 + 5 * managed.length, goal: -1, area: 'lager' });
     // 2. Kette je Bedarf; Material für höhere Ziele ist für niedrigere gesperrt; Zutaten werden vor Verkauf geschützt
     const alloc = {}, reserve = {};
+    // Was ein Ziel schon hat, gehört ihm: andere Ziele dürfen es nicht als Zutat verbrauchen
+    const held = {};
+    S.goals.forEach(g => { if (g.off) return; const n = Math.min(stockOf(g.id), goalN(g)); if (n > 0) held[g.id] = Math.max(held[g.id] || 0, n); });
+    for (const x in held) alloc[x] = held[x];
     needs.forEach(nd => {
       const before = Object.assign({}, alloc);
       const D = {}; let reason = '';
@@ -1037,7 +1041,8 @@ const G = (() => {
     const areaOk = (h, nd) => !h.einsatz || h.einsatz === 'alles' || h.einsatz === nd.area;
     const count = {}, free = [];
     managed.forEach(h => {
-      const locked = h.act && !h.fin && !h.block && h.prog > 0;   // mitten in der Arbeit: nicht anfassen
+      const usesHeld = h.act && h.act.type !== 'mine' && Object.entries(item(P(h.act.type) + h.act.i).inp || {}).some(([x, q]) => (S.inv[x] || 0) - (held[x] || 0) < q);
+      const locked = h.act && !h.fin && !h.block && h.prog > 0 && !usesHeld;   // mitten in der Arbeit: nicht anfassen (außer er würde Ware eines Ziels verbrauchen)
       if (locked) { const cid = P(h.act.type) + h.act.i; count[cid] = (count[cid] || 0) + 1; return; }
       free.push(h);
     });
