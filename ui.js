@@ -592,6 +592,8 @@
       case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · Fach ' + FACH[sl.fach][1] : '') : ''; }
       case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
+      case 'sellinfo': return s.sellGoal ? s.sellGoal.info || '' : '';
+      case 'have': return '× ' + fmt(s.inv[b] || 0);
       case 'pact': return actText(s.slots[0].act, true);
       case 'tvol': return fmt(G.truheUsed()) + ' / ' + fmt(G.truheCap());
       case 'tvalue': case 'tmark': { let g = 0; for (const id in s.truhe) if (a === 'tvalue' || s.fsell[id]) g += G.FIND_BY[id].v * G.priceMult() * s.truhe[id]; return fmt(g); }
@@ -1000,16 +1002,25 @@
     n = 0;
     s.goals.forEach((g, k) => { if (!G.isOrder(g)) h += goalRow(g, k, ++n); });
     if (!n) h += `<div class="muted small">Kein Vorrat festgelegt.</div>`;
-    h += `<div class="row" style="gap:8px;margin-top:8px">${sN < sMax ? `<button class="btn tiny" data-a="gnew">+ Vorrat</button>` : `<span class="muted small">Alle Vorrat-Plätze belegt – mehr mit dem Lagerbuch.</span>`}</div></div>`;
+    h += `<div class="row" style="gap:8px;margin-top:8px">${sN < sMax ? `<button class="btn tiny" data-a="gnew">+ Vorrat</button>` : `<span class="muted small">Alle Vorrat-Plätze belegt – mehr mit dem Lagerbuch.</span>`}</div>`;
+    h += `<h3 style="margin:16px 0 4px">💰 Herstellen &amp; verkaufen <span class="muted small">(laufend · 1 Platz)</span></h3>`;
+    if (s.sellGoal) {
+      const it = G.item(s.sellGoal.id);
+      h += `<div class="item"><span class="qn">💰</span>${dot(it)}<div class="grow">${esc(it.name)}<div class="muted small oneline" data-k="sellinfo"></div></div>
+        <span class="num muted small" data-k="have:${s.sellGoal.id}"></span><button class="lock" data-a="sellset">⇄</button><button class="lock" data-a="selldel">✕</button></div>
+        <div class="muted small">Wird laufend hergestellt, wenn für Aufträge und Vorrat nichts zu tun ist. Der Transport und dein Gang zum Händler verkaufen es mit${s.keep[s.sellGoal.id] ? ' – <b>aber es ist mit 🔒 gesperrt</b>' : s.minKeep[s.sellGoal.id] ? ' (erst über dem Mindestbestand)' : ''}.</div>`;
+    } else h += `<div class="muted small">Eine Ware, die ständig hergestellt und verkauft wird.</div><button class="btn tiny" style="margin-top:8px" data-a="sellset">+ Ware wählen</button>`;
+    h += `</div>`;
     return h;
   }
   let GP_ONCE = false;
-  function goalPickModal(once) {
-    GP_ONCE = !!once;
+  let GP_SELL = false;
+  function goalPickModal(once, sell) {
+    GP_ONCE = !!once; GP_SELL = !!sell;
     const s = S();
-    const ids = Object.keys(s.seen).filter(id => 'obw'.includes(id[0]) && !s.goals.some(g => g.id === id))
+    const ids = Object.keys(s.seen).filter(id => 'obw'.includes(id[0]) && (sell ? !(s.sellGoal && s.sellGoal.id === id) : !s.goals.some(g => g.id === id)))
       .sort((a, b) => ('obw'.indexOf(a[0]) - 'obw'.indexOf(b[0])) || (+a.slice(1) - +b.slice(1)));
-    let h = `<div class="sheethead"><h2>${GP_ONCE ? 'Neuer Auftrag (einmalig)' : 'Neuer Lagervorrat'}</h2></div>`;
+    let h = `<div class="sheethead"><h2>${GP_SELL ? '💰 Herstellen &amp; verkaufen' : GP_ONCE ? 'Neuer Auftrag (einmalig)' : 'Neuer Lagervorrat'}</h2></div>`;
     if (!ids.length) h += `<div class="muted">Du kannst nur Dinge wählen, die du schon einmal hattest.</div>`;
     ids.forEach(id => { const it = G.item(id); h += `<div class="opt" data-a="gpick" data-id="${id}">${dot(it)}<div class="grow">${esc(it.name)}<div class="muted small">Im Rucksack: ${fmt(s.inv[id] || 0)}</div></div></div>`; });
     openModal(h);
@@ -1389,7 +1400,9 @@
       case 'seteinsatz': { const sl = s.slots[+d.i]; sl.einsatz = d.e; sl.managed = d.e !== 'frei'; sl.fin = true; sl.wait = false; if (!sl.managed && !sl.act) sl.act = { type: 'mine', i: G.bestOre() }; G.bump(); closeModal(); toast(`🧔 ${esc(sl.name)}: ${EINSATZ[d.e][1]}`); break; }
       case 'gnew': goalPickModal(false); break;
       case 'glink': { const r = G.linkGoal(d.kind, +d.r); toast(r === 'removed' ? '📦 Vom Lagerverwalter entfernt' : r ? esc(r) : '📦 Lagerverwalter produziert dafür (ganz oben in der Liste)'); break; }
-      case 'gpick': goalAmountModal(d.id); break;
+      case 'gpick': if (GP_SELL) { const r = G.setSell(d.id); closeModal(); toast(r ? esc(r) : '💰 Wird jetzt laufend hergestellt und verkauft'); } else goalAmountModal(d.id); break;
+      case 'sellset': goalPickModal(false, true); break;
+      case 'selldel': G.setSell(null); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r) toast(esc(r)); else closeModal(); break; }
       case 'onew': goalPickModal(true); break;
       case 'gdel': s.goals.splice(+d.g, 1); G.bump(); break;

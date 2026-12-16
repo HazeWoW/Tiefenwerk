@@ -26,7 +26,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.0';
+  const VERSION = '1.6.1';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -971,6 +971,8 @@ const G = (() => {
       if (have >= gn) g.on = false; else if (have < gn * nf || g.on === undefined) g.on = have < gn;
       if (g.on) needs.push({ id: g.id, q: gn - have, goal: gi, area: AREA_OF(g) });
     });
+    // 💰 Herstellen & verkaufen: läuft immer, niedrigste Priorität, die Ware selbst wird nicht reserviert
+    if (S.sellGoal && S.sellGoal.id) needs.push({ id: S.sellGoal.id, q: 10 + 5 * managed.length, goal: -1, area: 'lager' });
     // 2. Kette je Bedarf; Material für höhere Ziele ist für niedrigere gesperrt; Zutaten werden vor Verkauf geschützt
     const alloc = {}, reserve = {};
     needs.forEach(nd => {
@@ -1084,8 +1086,14 @@ const G = (() => {
         g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && tight ? 'wartet – Rucksack fast voll' : 'wartet – höheres Ziel hat Vorrang';
       }
     });
+    if (S.sellGoal) {
+      const nd = needs.find(x => x.goal === -1);
+      const n = nd ? managed.filter(h => h.act && nd.D[P(h.act.type) + h.act.i] > 0).length : 0;
+      S.sellGoal.info = !nd ? '' : n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && tight ? 'wartet – Rucksack fast voll' : managed.length ? 'wartet – Aufträge und Vorrat haben Vorrang' : 'wartet – kein Gehilfe mit Einsatzbereich';
+    }
     managed.forEach(h => { h.fin = false; });
   }
+  function setSell(id) { if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter'; S.sellGoal = id ? { id } : null; bump(); return ''; }
   function assignTo(h, a) {
     h.wait = false;
     if (h.act && h.act.type === a.type && h.act.i === a.i) return;
@@ -1632,7 +1640,7 @@ const G = (() => {
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0, auftragsbuch: 0, truhe: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
       trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {}, run: [], lv: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
-      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
+      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, sellGoal: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
       equip: Object.fromEntries(EQ_SLOTS.map(x => [x[0], { t: -1, gems: [] }])),
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };
@@ -1698,7 +1706,7 @@ const G = (() => {
   }
 
   return {
-    HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
