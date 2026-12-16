@@ -26,7 +26,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.1';
+  const VERSION = '1.6.2';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -1004,10 +1004,22 @@ const G = (() => {
     needs.forEach(nd => { for (const x in nd.D) if (x[0] === 'o' && !actReq(actOf(x))) oreNeed[x] = (oreNeed[x] || 0) + nd.D[x]; });
     let other = 0; for (const x in S.inv) if (!(x in oreNeed)) other += S.inv[x];
     const rawSpace = Math.max(0, cap - buffer - other);
-    const sumR = Object.values(oreNeed).reduce((a, b) => a + b, 0) || 1;
+    // erst Aufträge + Vorrat: sie bekommen den Platz, den sie brauchen; 💰 nur das, was danach übrig ist
+    const hiOre = {};
+    needs.forEach(nd => { if (nd.goal === -1) return; for (const x in nd.D) if (x[0] === 'o' && !actReq(actOf(x))) hiOre[x] = (hiOre[x] || 0) + nd.D[x]; });
+    const sumH = Object.values(hiOre).reduce((a, b) => a + b, 0) || 1;
     const budget = {};
-    for (const x in oreNeed) budget[x] = Math.max(2, Math.floor(rawSpace * oreNeed[x] / sumR));
+    let hiUsed = 0;
+    for (const x in hiOre) { budget[x] = Math.max(2, Math.min(Math.floor(rawSpace * hiOre[x] / sumH), (S.inv[x] || 0) + hiOre[x])); hiUsed += budget[x]; }
     const tight = used >= cap - buffer;
+    const hiBlocked = tight || Object.keys(hiOre).some(x => (S.inv[x] || 0) >= budget[x]);
+    const sellNd = needs.find(nd => nd.goal === -1);
+    if (sellNd) {
+      const so = Object.keys(sellNd.D).filter(x => x[0] === 'o' && !(x in hiOre) && !actReq(actOf(x)));
+      const left = Math.max(0, rawSpace - hiUsed), sumS = so.reduce((a, x) => a + sellNd.D[x], 0) || 1;
+      so.forEach(x => { budget[x] = Math.floor(left * sellNd.D[x] / sumS); });
+      sellNd.paused = hiBlocked && Object.keys(hiOre).length > 0;
+    }
     S.mgrInfo = { used, cap, budget };
     needs.forEach(nd => {
       const freeOk = id => { if (id[0] === 'o') return true; const it = item(id); for (const x in it.inp) if ((S.inv[x] || 0) - (nd.before[x] || 0) < it.inp[x]) return false; return true; };
@@ -1016,7 +1028,8 @@ const G = (() => {
       // Erze nach Füllstand ihres Budgets: das knappste zuerst – so kommen die Zutaten im richtigen Verhältnis
       const ores = tight ? [] : all.filter(id => id[0] === 'o' && (S.inv[id] || 0) < budget[id])
         .sort((a, b) => (S.inv[a] || 0) / budget[a] - (S.inv[b] || 0) / budget[b]);
-      nd.tasks = crafts.concat(ores);
+      nd.tasks = nd.paused ? [] : crafts.concat(ores);
+      nd.spaceWait = !nd.tasks.length && all.some(id => id[0] === 'o') && all.filter(id => id[0] === 'o').every(id => (S.inv[id] || 0) >= budget[id]);
     });
     // 4. Gehilfen zuteilen
     const lvlIn = (h, cat) => hLevel((h.hx && h.hx[cat]) || 0).L;
@@ -1083,13 +1096,13 @@ const G = (() => {
       else if (!nd) g.info = stockOf(g.id) >= goalN(g) ? (isOrder(g) ? '✓ genug für den Auftrag' : '✓ voll') : 'ruht – über der Nachfüllgrenze';
       else {
         const n = managed.filter(h => h.act && nd.D[P(h.act.type) + h.act.i] > 0).length;
-        g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && tight ? 'wartet – Rucksack fast voll' : 'wartet – höheres Ziel hat Vorrang';
+        g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && (tight || nd.spaceWait) ? 'wartet – kein Platz im Rucksack' + (S.goals.some(x => x.ready) ? ' (fertige Aufträge abgeben)' : '') : 'wartet – höheres Ziel hat Vorrang';
       }
     });
     if (S.sellGoal) {
       const nd = needs.find(x => x.goal === -1);
-      const n = nd ? managed.filter(h => h.act && nd.D[P(h.act.type) + h.act.i] > 0).length : 0;
-      S.sellGoal.info = !nd ? '' : n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && tight ? 'wartet – Rucksack fast voll' : managed.length ? 'wartet – Aufträge und Vorrat haben Vorrang' : 'wartet – kein Gehilfe mit Einsatzbereich';
+      const n = nd ? managed.filter(h => { if (!h.act) return false; const id = P(h.act.type) + h.act.i; return nd.D[id] > 0 && !needs.some(o => o !== nd && o.D[id] > 0); }).length : 0;
+      S.sellGoal.info = !nd ? '' : nd.paused ? 'pausiert – Aufträge brauchen den Platz' : n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && tight ? 'wartet – Rucksack fast voll' : managed.length ? 'wartet – Aufträge und Vorrat haben Vorrang' : 'wartet – kein Gehilfe mit Einsatzbereich';
     }
     managed.forEach(h => { h.fin = false; });
   }
