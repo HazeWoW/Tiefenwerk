@@ -253,10 +253,15 @@
   function matHtml(mats) {
     return mats.map(([id, n]) => `<span class="mat" data-need="${id}:${n}">${n}× ${esc(G.item(id).name)} <span class="muted">(<span data-k="inv:${id}"></span>)</span></span>`).join('');
   }
+  function orderBtn(e) {
+    if (!G.researched('bestellbuch') || !e.mats || !e.mats.length) return '';
+    const s = S(), on = s.goals.some(g => g.src === 'shop' && g.ref === e.key);
+    return `<button class="lock ${on ? 'on' : ''}" data-a="oshop" data-key="${e.key}">📦</button>${on && G.shopReady(e.key) ? '<span class="good small">✓ Material bereit</span>' : ''}`;
+  }
   function vHaendler() {
     const s = S();
     let h = `<div class="card"><h3>Händler & Werkstatt</h3>
-      <div class="muted">Verbesserungen kosten Gold und oft Material aus früheren Sohlen. Manches kannst du auch selbst schmieden.</div></div>`;
+      <div class="muted">Verbesserungen kosten Gold und oft Material aus früheren Sohlen. Kaufen ist ein Gang zum Händler – erst wenn die Ware dort ist, wirkt die Verbesserung.</div></div>`;
     const list = G.shopList();
     G.SECTIONS.forEach(([sec, title]) => {
       const es = list.filter(e => e.sec === sec);
@@ -275,10 +280,11 @@
           else {
             if (e.mats.length && !e.req) h += `<div class="mats">${matHtml(e.mats)}</div>`;
             h += `<div class="btns">`;
-            if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
+            if (s.pendBuy[e.key]) h += `<span class="muted">🚶 wird zum Händler gebracht …</span>`;
+            else if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
             else if (e.busy) h += `<span class="muted small">Es läuft schon eine andere Forschung.</span>`;
             else h += `<button class="btn gold" data-a="buy" data-key="${e.key}" data-cost="${e.price}" data-need="${e.mats.map(m => m.join(':')).join(',')}">Erforschen · ${fmt(e.price)} Gold</button>`;
-            h += `</div></div>`;
+            h += orderBtn(e) + `</div></div>`;
           }
           return;
         }
@@ -288,8 +294,10 @@
           <div class="eff">${e.small ? esc(e.eff) : `Nächste Stufe: <b>${esc(e.next)}</b> <span class="muted">– ${esc(e.eff)}</span>`}</div>
           ${e.mats.length && !e.req ? `<div class="mats">${matHtml(e.mats)}</div>` : ''}
           <div class="btns">`;
+        if (s.pendBuy[e.key]) { h += `<span class="muted">🚶 wird geliefert …</span></div></div>`; return; }
         if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
         else h += `<button class="btn gold" data-a="buy" data-key="${e.key}" data-cost="${e.price}" data-need="${e.mats.map(m => m.join(':')).join(',')}">Kaufen · ${fmt(e.price)} Gold</button>`;
+        h += orderBtn(e);
         if (e.smith) {
           const it = G.item(e.smith.id);
           if (e.smith.req) h += `<span class="req small">⚒️ Schmieden ab ${esc(e.smith.req)}</span>`;
@@ -917,8 +925,9 @@
     });
     h += `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
       ${s.queue.length < max ? `<button class="btn" data-a="qnew">+ Eintrag (${s.queue.length}/${max})</button>` : `<span class="muted small">Plan voll (${max}/${max}). Mehr Plätze beim Händler.</span>`}
-      ${s.queue.length ? '<button class="btn ghost" data-a="qreset">↺ Von vorn</button>' : ''}</div>
-      <div class="muted small" style="margin-top:8px">Ist ein Eintrag fertig oder blockiert (z. B. Rucksack voll, Material leer), geht es mit dem nächsten weiter. Nach dem letzten Eintrag hörst du auf. Leerer Plan = du arbeitest wie gewohnt.</div></div>`;
+      ${s.queue.length ? '<button class="btn ghost" data-a="qreset">↺ Von vorn</button>' : ''}
+      ${G.researched('endlosschicht') ? `<button class="btn ${s.qLoop ? 'gold' : 'ghost'}" data-a="qloop">🔁 Wiederholen: ${s.qLoop ? 'An' : 'Aus'}</button>` : ''}</div>
+      <div class="muted small" style="margin-top:8px">Ist ein Eintrag fertig oder blockiert (z. B. Rucksack voll, Material leer), geht es mit dem nächsten weiter. Nach dem letzten Eintrag hörst du auf – mit 🔁 Endlosschicht beginnt er wieder von vorn. Leerer Plan = du arbeitest wie gewohnt.</div></div>`;
     return h;
   }
   function qCondModal(type, i) {
@@ -951,8 +960,9 @@
     s.goals.forEach((g, k) => {
       const it = G.item(g.id), off = k >= max;
       h += `<div class="item" style="display:block;${off ? 'opacity:.45' : ''}">
-        <div class="row"><span class="qn">${k + 1}</span>${dot(it)}<div class="grow">${esc(it.name)}${g.src === 'order' ? ' <span class="oldtag">👑 Tagesauftrag</span>' : g.src === 'week' ? ' <span class="oldtag">🏛️ Großauftrag</span>' : ''}${off ? ' <span class="muted small">(inaktiv – zu wenig Lagerziele)</span>' : ''}
+        <div class="row"><span class="qn">${k + 1}</span>${dot(it)}<div class="grow">${esc(it.name)}${g.src === 'order' ? ' <span class="oldtag">👑 Tagesauftrag</span>' : g.src === 'week' ? ' <span class="oldtag">🏛️ Großauftrag</span>' : g.src === 'shop' ? ` <span class="oldtag">🛒 für ${esc(g.title || '')}</span>` : ''}${off ? ' <span class="muted small">(inaktiv – zu wenig Lagerziele)</span>' : ''}
           <div class="muted small oneline" data-k="ginfo:${k}"></div></div><span class="num muted small" data-k="goalt:${k}"></span>
+        ${g.src === 'shop' && G.researched('auftragsmeister') ? `<button class="lock ${g.auto ? 'on' : ''}" data-a="gauto" data-ref="${g.ref}">👑</button>` : ''}
         <button class="lock" data-a="gup" data-g="${k}">▲</button><button class="lock" data-a="gdown" data-g="${k}">▼</button><button class="lock" data-a="gdel" data-g="${k}">✕</button></div>
         <div class="bar small" style="margin-top:6px"><div class="fill" data-p="goal:${k}"></div></div></div>`;
     });
@@ -982,6 +992,25 @@
       </div>
       <button class="btn gold big" style="margin-top:14px" data-a="gadd" data-id="${id}">Speichern</button>`);
   }
+
+  /* ---------- Kaufen = Gang zum Händler ---------- */
+  function purchase(key, viaSmith) {
+    if (!G.researched('auftragsmeister')) {
+      const r = G.startPurchase(key, 'self', viaSmith); toast(r ? esc(r) : '🚶 Du gehst zum Händler – in der Zeit gräbst du nicht');
+      if (!r && key.startsWith('eq_')) closeModal();
+      return;
+    }
+    const sm = viaSmith ? '1' : '0';
+    openModal(`<div class="sheethead"><h2>Wer geht zum Händler?</h2></div>
+      <div class="opt" data-a="pgo" data-key="${key}" data-who="self" data-sm="${sm}"><span style="font-size:22px">🚶</span><div class="grow">Selbst gehen<div class="muted small">ca. ${G.fmtTime(G.walkTime())} – in der Zeit gräbst du nicht</div></div></div>
+      <div class="opt" data-a="pgo" data-key="${key}" data-who="am" data-sm="${sm}"><span style="font-size:22px">👑</span><div class="grow">Auftragsmeister schicken<div class="muted small">ca. ${G.fmtTime(G.set('wegBasis') * 1.5 / G.set('tempo'))} – du arbeitest weiter${S().amTrip ? ' (ist gerade unterwegs)' : ''}</div></div></div>`);
+  }
+  G.hooks.bought = key => {
+    if (key.startsWith('res_')) { toast('📜 Forschung gestartet', 'gold'); return; }
+    if (key.startsWith('eq_')) { toast('⚒️ ' + esc(G.eqName(key.slice(3), S().equip[key.slice(3)].t)) + ' ist fertig!', 'gold'); return; }
+    const e = G.shopList().find(x => x.key === key);
+    toast('✔ ' + esc(e ? e.title : 'Kauf') + ' ist da!', 'gold');
+  };
 
   /* ---------- Produktionsketten ---------- */
   const CH = { id: null, qty: 1, stock: true };
@@ -1070,9 +1099,10 @@
       }
       const moreSock = G.eqSockets(nt) > G.eqSockets(t) ? ` · ${G.eqSockets(nt)} Sockel` : '';
       h += `<div class="muted small" style="margin-top:8px">Nächste Stufe: <b>${esc(rc.name)}</b> – ${fxText(G.eqBase(slot, nt))}${moreSock}</div>`;
-      if (rc.req || rc.lamp) h += `<div class="req" style="margin-top:6px">🔒 Braucht ${esc(rc.req || rc.lamp)}</div>`;
+      if (s.pendBuy['eq_' + slot]) h += `<div class="muted" style="margin-top:6px">🚶 wird geschmiedet und gebracht …</div>`;
+      else if (rc.req || rc.lamp) h += `<div class="req" style="margin-top:6px">🔒 Braucht ${esc(rc.req || rc.lamp)}</div>`;
       else h += `<div class="mats" style="margin-top:6px">${matHtml(rc.mats)}</div>
-        <button class="btn" data-a="eqcraft" data-slot="${slot}" data-need="${rc.mats.map(m => m.join(':')).join(',')}">⚒️ Schmieden</button>`;
+        <div class="btns"><button class="btn" data-a="eqcraft" data-slot="${slot}" data-need="${rc.mats.map(m => m.join(':')).join(',')}">⚒️ Schmieden</button>${orderBtn({ key: 'eq_' + slot, mats: rc.mats })}</div>`;
       h += `</div>`;
     });
     h += `<div class="muted small" style="margin:6px 4px">Steine schleifst du unter „Was machst du?“ → 💍 Schleifen. Ersetzt du einen Stein im Sockel, wird der alte zerstört. Bei einem neuen Teil wandern die Steine mit.</div>`;
@@ -1205,7 +1235,7 @@
       case 'chstock': CH.stock = !CH.stock; chainModal(); break;
       case 'chgoal': { const r = G.addGoal(CH.id, CH.qty); toast(r ? esc(r) : '📦 Als Lagerziel übernommen'); break; }
       case 'equip': equipModal(); break;
-      case 'eqcraft': { const r = G.eqCraft(d.slot); if (r) toast(esc(r)); else { toast('⚒️ ' + esc(G.eqName(d.slot, s.equip[d.slot].t)) + ' geschmiedet!', 'gold'); equipModal(); } break; }
+      case 'eqcraft': purchase('eq_' + d.slot, false); break;
       case 'eqsock': gemModal(d.slot, +d.s); break;
       case 'eqput': { const r = G.eqSocket(d.slot, +d.s, d.id); if (r) toast(esc(r)); else { toast('💍 Eingesetzt'); equipModal(); } break; }
       case 'wdeliver': { const r = G.startDelivery('week', +d.w); toast(r ? esc(r) : '🚶 Ware unterwegs zum König'); break; }
@@ -1255,8 +1285,12 @@
       case 'fach': fachModal(+d.i); break;
       case 'setfach': { const sl = s.slots[+d.i]; sl.fach = d.f; sl.fin = true; G.bump(); closeModal(); toast(`🧔 ${esc(sl.name)}: Fach ${FACH[d.f][1]}`); break; }
       case 'fold': s.ui = s.ui || { open: {} }; s.ui.open[d.sec] = !s.ui.open[d.sec]; G.bump(); break;
-      case 'buy': { const r = G.buy(d.key); if (r) toast(esc(r)); else toast(d.key.startsWith('res_') ? '📜 Forschung gestartet' : '✔ Gekauft!', 'gold'); break; }
-      case 'smith': { const r = G.buy(d.key, true); if (r) toast(esc(r)); else toast('⚒️ Geschmiedet!', 'gold'); break; }
+      case 'buy': purchase(d.key, false); break;
+      case 'smith': purchase(d.key, true); break;
+      case 'pgo': { const r = G.startPurchase(d.key, d.who, d.sm === '1'); closeModal(); toast(r ? esc(r) : d.who === 'am' ? '👑 Auftragsmeister ist unterwegs zum Händler' : '🚶 Du gehst zum Händler'); break; }
+      case 'oshop': { const r = G.orderShop(d.key); toast(r === 'removed' ? '📦 Bestellung entfernt' : r ? esc(r) : '📦 Materialien stehen auf der Lagerliste'); if (!$('#modal').classList.contains('hidden') && d.key.startsWith('eq_')) equipModal(); break; }
+      case 'gauto': { const on = !s.goals.find(g => g.src === 'shop' && g.ref === d.ref).auto; s.goals.forEach(g => { if (g.src === 'shop' && g.ref === d.ref) g.auto = on; }); G.bump(); toast(on ? '👑 Wird automatisch gekauft, sobald alles da ist' : 'Automatisch kaufen aus'); break; }
+      case 'qloop': s.qLoop = !s.qLoop; G.bump(); break;
       case 'foreman': s.autoBest = !s.autoBest; G.bump(); break;
       case 'autosell': s.autoSell = !s.autoSell; G.bump(); toast(s.autoSell ? '🛒 Automatischer Verkauf an' : '⏸ Automatischer Verkauf aus'); break;
       case 'deliver': { const r = G.startDelivery('order', +d.ord); toast(r ? esc(r) : '🚶 Ware unterwegs zum König'); break; }

@@ -23,7 +23,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.5.8';
+  const VERSION = '1.5.9';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -161,6 +161,8 @@ const G = (() => {
     { key: 'lagerverwalter', n: 'Lagerverwalter', d: 'Dein Vorarbeiter verteilt verwaltete Gehilfen selbst auf Abbau, Schmelzen und Schmieden, bis deine Lagerziele erreicht sind.', dur: 7200, g: 25000, mats: [['w0', 20], ['b2', 20]], lvl: 25, needUp: 'vorarbeiter', needTxt: 'Vorarbeiter' },
     { key: 'zwergenlehre', n: 'Zwergenlehre', d: 'Gehilfen → du: Du bekommst einen Anteil der EP deiner Gehilfen für deine passende Fähigkeit. Startet bei 5 %, beim Händler verbesserbar.', dur: 14400, g: 60000, mats: [['w2', 15], ['b2', 30]], lvl: 30, needHelper: true },
     { key: 'lehrmeister', n: 'Lehrmeister', d: 'Du → Gehilfen: Jeder Gehilfe bekommt einen Anteil deiner EP für die passende Tätigkeit. Startet bei 5 %, beim Händler verbesserbar.', dur: 14400, g: 60000, mats: [['w1', 20], ['b2', 30]], lvl: 30, needHelper: true },
+    { key: 'endlosschicht', n: 'Endlosschicht', d: 'Der Schichtplan kann sich nach dem letzten Eintrag automatisch wiederholen (Schalter im Schichtplan).', dur: 43200, g: 250000, mats: [['w0', 100], ['w2', 80], ['w4', 40], ['w5', 25]], lvl: 50, needRes: 'schichtplan', needTxt: 'Forschung Schichtplan', nocap: true },
+    { key: 'bestellbuch', n: 'Bestellbuch', d: 'Alles beim Händler und in der Ausrüstung bekommt einen 📦-Knopf: die nötigen Materialien kommen auf die Lagerliste (ein Platz pro Material).', dur: 7200, g: 40000, mats: [['w1', 20], ['b2', 30]], lvl: 30, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
     { key: 'auftragsmeister', n: 'Auftragsmeister', d: 'Logistik: Er gibt alle Auftragsziele aus der Lagerverwalter-Liste selbst beim König ab und setzt neue Aufträge auf Wunsch automatisch unten in die Liste.', dur: 21600, g: 150000, mats: [['w2', 20], ['b4', 20]], lvl: 40, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
   ];
   const HELPER_MAT = [['w0', 5], ['w1', 5], ['w2', 5], ['w4', 3], ['w5', 3], ['w6', 3]];
@@ -195,7 +197,7 @@ const G = (() => {
   let S = null;
   let rev = 1;
   let REC = null;
-  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {}, lost() {}, queueDone() {} };
+  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {}, lost() {}, queueDone() {}, bought() {} };
 
   /* ---------- Hilfen ---------- */
   const set = k => (S && S.settings[k] != null && S.settings[k] !== '' ? +S.settings[k] : DEFAULTS[k]);
@@ -568,9 +570,10 @@ const G = (() => {
     return Math.max(1, (set('wegBasis') + set('wegProSohle') * i) / set('tempo') / (1 + eqStats().way));
   }
   function startTrip() {
+    if (S.trip && S.trip.dest === 'haendler' && S.trip.t < S.trip.dur / 2) { if (S.trip.sell) return 'Du bist schon unterwegs'; S.trip.sell = true; bump(); return ''; }
     if (S.trip) return 'Du bist schon unterwegs';
     if (!hasSellable()) return 'Nichts zu verkaufen';
-    S.trip = { t: 0, dur: walkTime(), sold: false, gold: 0, dest: 'haendler', loads: [] }; bump();
+    S.trip = { t: 0, dur: walkTime(), sold: false, gold: 0, dest: 'haendler', loads: [], buys: [], sell: true }; bump();
     return '';
   }
   function tickTrip(dt) {
@@ -579,7 +582,10 @@ const G = (() => {
     if (!tr.sold && tr.t >= tr.dur / 2) {
       tr.sold = true;
       if (tr.dest === 'koenig') dropLoads(tr.loads || []);
-      else { tr.gold = sellAll(); if (!REC && tr.gold > 0) hooks.sold(tr.gold); }
+      else {
+        if (tr.sell !== false) { tr.gold = sellAll(); if (!REC && tr.gold > 0) hooks.sold(tr.gold); }
+        (tr.buys || []).forEach(applyBuy);
+      }
     }
     if (tr.t >= tr.dur) { S.trip = null; bump(); }
   }
@@ -624,6 +630,7 @@ const G = (() => {
     const done = (e.mode === 'n' && e.cnt >= e.n) || (e.mode === 't' && e.sec >= e.n * 60) || !!sl.block;
     if (!done || S.qDone) return;
     if (S.qIdx < S.queue.length - 1) { S.qIdx++; const nx = qCur(); nx.cnt = 0; nx.sec = 0; bump(); qSync(); }
+    else if (S.qLoop && researched('endlosschicht')) { qReset(); }   // Endlosschicht: von vorn
     else {   // letzter Eintrag erreicht: Schichtplan endet
       S.qDone = true; sl.act = null; sl.prog = 0; bump();
       if (REC) REC.qdone = true; else hooks.queueDone();
@@ -698,6 +705,14 @@ const G = (() => {
     };
     if (S.amDaily && S.orders) S.orders.list.forEach((o, k) => { if (!o.done) addLink('order', k); });
     if (S.weekly && S.weekly.am && !S.weekly.done) S.weekly.list.forEach((w, k) => { if (w.got < w.n) addLink('week', k); });
+    // Bestellungen mit „automatisch kaufen“: sobald Material + Gold da sind, zum Händler
+    if (!S.amTrip) {
+      const refs = [...new Set(S.goals.filter(g => g.src === 'shop' && g.auto).map(g => g.ref))];
+      for (const ref of refs) {
+        const e = shopEntry(ref);
+        if (e && !S.pendBuy[ref] && shopReady(ref) && S.gold >= (e.price || 0) && !e.req && !e.busy && !e.running) { startPurchase(ref, 'am'); break; }
+      }
+    }
     // selbst zum König laufen (nur für Auftragsziele in der Liste)
     if (S.amTrip) return;
     const want = [];
@@ -926,7 +941,20 @@ const G = (() => {
     return { date, list, bonus: false };
   }
   /* ---------- Auftragsziele: Lagerziele, die direkt an einem Auftrag hängen ---------- */
+  function shopEntry(key) {
+    if (key.startsWith('eq_')) {
+      const slot = key.slice(3), e = S.equip[slot]; if (!e) return null;
+      const rc = eqRecipe(slot, e.t + 1);
+      return { key, title: rc.name, mats: rc.mats, price: 0, req: rc.req || rc.lamp };
+    }
+    return shopList().find(x => x.key === key) || null;
+  }
   function goalN(g) {
+    if (g.src === 'shop') {
+      if (S.pendBuy[g.ref]) return 0;
+      const e = shopEntry(g.ref); if (!e || e.maxed) return 0;
+      const m = (e.mats || []).find(x => x[0] === g.id); return m ? m[1] : 0;
+    }
     if (g.src === 'order') {
       const o = S.orders && S.orders.date === g.date && S.orders.list[g.ref];
       return o && !o.done && !o.pend ? o.n : 0;
@@ -938,6 +966,7 @@ const G = (() => {
     return g.n;
   }
   function goalAlive(g) {
+    if (g.src === 'shop') { if (S.pendBuy[g.ref]) return true; const e = shopEntry(g.ref); return !!(e && !e.maxed && (e.mats || []).some(x => x[0] === g.id)); }
     if (g.src === 'order') { const o = S.orders && S.orders.date === g.date && S.orders.list[g.ref]; return !!(o && !o.done); }
     if (g.src === 'week') { const w = S.weekly && S.weekly.week === g.week && !S.weekly.done && S.weekly.list[g.ref]; return !!(w && w.got < w.n); }
     return true;
@@ -947,6 +976,16 @@ const G = (() => {
     S.goals = S.goals.filter(goalAlive);
     if (S.goals.length !== before) bump();
   }
+  // Bestellbuch: Materialien eines Händler-Eintrags auf die Lagerliste (ein Platz pro Material)
+  function orderShop(key) {
+    if (!researched('bestellbuch')) return 'Braucht Forschung Bestellbuch';
+    if (S.goals.some(g => g.src === 'shop' && g.ref === key)) { S.goals = S.goals.filter(g => !(g.src === 'shop' && g.ref === key)); bump(); return 'removed'; }
+    const e = shopEntry(key); if (!e || e.maxed || !(e.mats || []).length) return 'Keine Materialien nötig';
+    if (S.goals.length + e.mats.length > goalSlots()) return 'Nicht genug Lagerziel-Plätze (' + e.mats.length + ' nötig)';
+    e.mats.forEach(([id]) => S.goals.push({ id, n: 0, src: 'shop', ref: key, title: e.title, auto: false }));
+    bump(); return '';
+  }
+  function shopReady(key) { const e = shopEntry(key); return !!(e && !e.maxed && (e.mats || []).every(([id, n]) => (S.inv[id] || 0) >= n)); }
   const findLink = (kind, k) => S.goals.findIndex(g => g.src === kind && g.ref === k && (kind === 'order' ? g.date === S.orders.date : g.week === S.weekly.week));
   function linkGoal(kind, k) {
     if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter';
@@ -1099,7 +1138,7 @@ const G = (() => {
   function tickAmTrip(dt) {
     const tr = S.amTrip; if (!tr) return;
     tr.t += dt * set('tempo');
-    if (!tr.done && tr.t >= tr.dur / 2) { tr.done = true; dropLoads(tr.loads); }
+    if (!tr.done && tr.t >= tr.dur / 2) { tr.done = true; if (tr.dest === 'haendler') (tr.buys || []).forEach(applyBuy); else dropLoads(tr.loads); }
     if (tr.t >= tr.dur) { S.amTrip = null; bump(); }
   }
 
@@ -1118,7 +1157,7 @@ const G = (() => {
       if (r.needRes && !researched(r.needRes)) req = r.needTxt;
       if (r.needHelper && !S.up.gehilfen) req = 'einen Gehilfen';
       add({ sec: 'forschung', key: 'res_' + r.key, title: r.n, cur: 'Dauer ' + fmtTime(r.dur / set('tempo')), next: '', eff: r.d, d: r.d, price: cost(r.g), req,
-        mats: r.mats.map(m => M(m[0], m[1])), research: true, running, busy: !!S.research.cur && !running });
+        mats: r.nocap ? r.mats.map(m => [m[0], m[1]]) : r.mats.map(m => M(m[0], m[1])), research: true, running, busy: (!!S.research.cur || Object.keys(S.pendBuy || {}).some(k => k.startsWith('res_'))) && !running });
     });
     // Werkzeug
     const p = pick(u.hacke + 1);
@@ -1179,7 +1218,10 @@ const G = (() => {
   }
   function fmtH(h) { const m = Math.round(h * 60); return Math.floor(m / 60) + ' Std' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); }
   function fmtSec(s) { return s >= 60 ? fmtTime(s) : (s < 10 ? s.toFixed(1).replace('.', ',') : Math.round(s)) + ' s'; }
-  function buy(key, viaSmith) {
+  // Kaufen = Gold/Material zahlen (beim Losgehen) + Wirkung beim Händler (applyBuy)
+  function payBuy(key, viaSmith) {
+    if (S.pendBuy && S.pendBuy[key]) return 'Wird schon geliefert';
+    if (key.startsWith('eq_')) return eqPay(key.slice(3));
     const e = shopList().find(x => x.key === key);
     if (!e || e.maxed) return 'Nicht verfügbar';
     if (e.research) {
@@ -1189,9 +1231,6 @@ const G = (() => {
       for (const [id, n] of e.mats) if ((S.inv[id] || 0) < n) return 'Braucht ' + n + '× ' + item(id).name;
       S.gold -= e.price;
       for (const [id, n] of e.mats) remItem(id, n);
-      const r = RESEARCH.find(x => 'res_' + x.key === key);
-      S.research.cur = { key: r.key, t: 0, dur: r.dur };
-      bump();
       return '';
     }
     if (viaSmith) {
@@ -1207,12 +1246,48 @@ const G = (() => {
       S.gold -= e.price;
       for (const [id, n] of e.mats) remItem(id, n);
     }
+    return '';
+  }
+  function applyBuy(key) {
+    delete S.pendBuy[key];
+    S.goals = S.goals.filter(g => !(g.src === 'shop' && g.ref === key));
+    if (key.startsWith('eq_')) { eqApply(key.slice(3)); return; }
+    if (key.startsWith('res_')) {
+      const r = RESEARCH.find(x => 'res_' + x.key === key);
+      if (!S.research.cur) S.research.cur = { key: r.key, t: 0, dur: r.dur };
+      bump(); if (!REC) hooks.bought(key); return;
+    }
     if (key === 'vorarbeiter') S.up.vorarbeiter = 1;
     else S.up[key] = (S.up[key] || 0) + 1;
-    if (key === 'gehilfen') S.slots.push({ hx: { abbau: 0, schmelzen: 0, schmieden: 0 }, name: helperName(S.up.gehilfen - 1), act: { type: 'mine', i: bestOre() }, prog: 0, block: '', follow: true });
+    if (key === 'gehilfen') S.slots.push({ hx: { abbau: 0, schmelzen: 0, schmieden: 0 }, name: helperName(S.up.gehilfen - 1), act: { type: 'mine', i: bestOre() }, prog: 0, block: '', follow: true, einsatz: 'frei' });
+    bump();
+    if (!REC) hooks.bought(key);
+  }
+  // Kauf auf den Weg bringen: selbst gehen ('self') oder Auftragsmeister schicken ('am')
+  function startPurchase(key, who, viaSmith) {
+    if (S.pendBuy[key]) return 'Wird schon geliefert';
+    if (who === 'am') {
+      if (!researched('auftragsmeister')) return 'Braucht Forschung Auftragsmeister';
+      const t = S.amTrip;
+      if (t && !(t.dest === 'haendler' && t.t < t.dur / 2)) return 'Der Auftragsmeister ist gerade unterwegs';
+    } else {
+      const t = S.trip;
+      if (t && !(t.dest === 'haendler' && t.t < t.dur / 2)) return 'Du bist schon unterwegs';
+    }
+    const r = payBuy(key, viaSmith); if (r) return r;
+    S.pendBuy[key] = true;
+    if (who === 'am') {
+      if (S.amTrip) S.amTrip.buys.push(key);
+      else S.amTrip = { t: 0, dur: Math.max(1, set('wegBasis') * 1.5), loads: [], buys: [key], dest: 'haendler', done: false };
+    } else {
+      if (S.trip) S.trip.buys = (S.trip.buys || []).concat(key);
+      else S.trip = { t: 0, dur: walkTime(), sold: false, gold: 0, dest: 'haendler', loads: [], buys: [key], sell: false };
+    }
     bump();
     return '';
   }
+  // altes Sofort-Kaufen (nur noch intern/Tests)
+  function buy(key, viaSmith) { const r = payBuy(key, viaSmith); if (r) return r; applyBuy(key); return ''; }
   // Wofür wird ein Gegenstand gebraucht?
   function uses(id) {
     const out = [];
@@ -1263,16 +1338,21 @@ const G = (() => {
     _eq = { s: S, v: S.eqv, r };
     return r;
   }
-  function eqCraft(slot) {
+  function eqPay(slot) {
     const e = S.equip[slot], t = e.t + 1, rc = eqRecipe(slot, t);
     if (rc.req) return 'Braucht ' + rc.req;
     if (rc.lamp) return 'Braucht ' + rc.lamp;
     for (const [id, n] of rc.mats) if ((S.inv[id] || 0) < n) return 'Braucht ' + n + '× ' + item(id).name;
     for (const [id, n] of rc.mats) { remItem(id, n); addXp('schmieden', item(id).xp * n * 1.5); }
-    e.t = t; e.gems = (e.gems || []).slice(0, eqSockets(t));
-    S.eqv++; bump();
     return '';
   }
+  function eqApply(slot) {
+    const e = S.equip[slot], t = e.t + 1;
+    e.t = t; e.gems = (e.gems || []).slice(0, eqSockets(t));
+    S.eqv++; bump();
+    if (!REC) hooks.bought('eq_' + slot);
+  }
+  function eqCraft(slot) { const r = eqPay(slot); if (r) return r; eqApply(slot); return ''; }
   function eqSocket(slot, k, cid) {
     const e = S.equip[slot];
     if (k >= eqSockets(e.t)) return 'Kein Sockel';
@@ -1288,7 +1368,7 @@ const G = (() => {
     return { v: 1, gold: 0, xp: { bergbau: 0, schuerfen: 0, schmelzen: 0, schmieden: 0, handeln: 0, schleifen: 0 }, inv: {}, keep: {}, truhe: {}, seen: {},
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
-      trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0,
+      trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
       equip: Object.fromEntries(EQ_SLOTS.map(x => [x[0], { t: -1, gems: [] }])),
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };
@@ -1356,7 +1436,7 @@ const G = (() => {
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, chain, truheCap, truheUsed, qResume, addGoal, actOf, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, startPurchase, orderShop, shopReady, shopEntry, chain, truheCap, truheUsed, qResume, addGoal, actOf, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();
