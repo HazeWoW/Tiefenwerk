@@ -15,15 +15,18 @@ const DEFAULTS = {
   fundFaktor: 1,     // Chance auf Edelsteine & Fossilien
   offlineBasisH: 4,  // Offline-Grenze ohne Verbesserung (Stunden)
   gehilfenEP: 1,     // Gehilfen-EP-Faktor: wie schnell Gehilfen ihre eigenen Stufen steigern
-  wegBasis: 20,      // Weg zum Händler und zurück auf der 1. Sohle (Sekunden)
-  wegProSohle: 5,    // zusätzliche Sekunden pro tieferer Sohle
+  wegHaendler: 180,  // Gang zum Händler und zurück, 1. Sohle (Sekunden)
+  wegKoenig: 240,    // Gang zum König und zurück
+  wegHalle: 300,     // Gang zur Zwergenhalle (Bauplatz) und zurück
+  wegLager: 120,     // Gang zum Lagerhaus und zurück
+  wegProSohle: 30,   // zusätzliche Sekunden pro tieferer Sohle (Lagerhaus: zwei Drittel davon)
   meisterEP: 1,      // Faktor für Meisterschafts-EP
   nachfuell: 0.75,   // Lagerverwalter produziert erst wieder, wenn ein Vorrat unter diesen Anteil des Ziels fällt
 };
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.5.9';
+  const VERSION = '1.6.0';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -163,7 +166,24 @@ const G = (() => {
     { key: 'lehrmeister', n: 'Lehrmeister', d: 'Du → Gehilfen: Jeder Gehilfe bekommt einen Anteil deiner EP für die passende Tätigkeit. Startet bei 5 %, beim Händler verbesserbar.', dur: 14400, g: 60000, mats: [['w1', 20], ['b2', 30]], lvl: 30, needHelper: true },
     { key: 'endlosschicht', n: 'Endlosschicht', d: 'Der Schichtplan kann sich nach dem letzten Eintrag automatisch wiederholen (Schalter im Schichtplan).', dur: 43200, g: 250000, mats: [['w0', 100], ['w2', 80], ['w4', 40], ['w5', 25]], lvl: 50, needRes: 'schichtplan', needTxt: 'Forschung Schichtplan', nocap: true },
     { key: 'bestellbuch', n: 'Bestellbuch', d: 'Alles beim Händler und in der Ausrüstung bekommt einen 📦-Knopf: die nötigen Materialien kommen auf die Lagerliste (ein Platz pro Material).', dur: 7200, g: 40000, mats: [['w1', 20], ['b2', 30]], lvl: 30, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
+    { key: 'zwergenhalle', n: 'Zwergenhalle', d: 'Schaltet die Zwergenhalle frei: Lagerhaus, Taverne, Bibliothek und Zunfthaus.', dur: 7200, g: 50000, mats: [['w2', 30], ['b4', 20]], lvl: 35 },
     { key: 'auftragsmeister', n: 'Auftragsmeister', d: 'Logistik: Er gibt alle Auftragsziele aus der Lagerverwalter-Liste selbst beim König ab und setzt neue Aufträge auf Wunsch automatisch unten in die Liste.', dur: 21600, g: 150000, mats: [['w2', 20], ['b4', 20]], lvl: 40, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
+  ];
+  /* ---------- Bibliothek: fortgeschrittene Forschungen (Stufen ohne Obergrenze) ---------- */
+  const ADV = [
+    { key: 'handelswege', n: 'Handelswege', d: 'Alle Wege kürzer (+10 % Wegtempo pro Stufe)', g: 80000, mats: [['w2', 20], ['b4', 15]], dur: 14400 },
+    { key: 'metallurgie', n: 'Metallurgie', d: '+10 % Chance pro Stufe, beim Schmelzen keine Kohle zu verbrauchen', g: 100000, mats: [['b4', 20], ['o3', 60]], dur: 14400 },
+    { key: 'edelsteinkunde', n: 'Edelsteinkunde', d: 'Fundchance +10 % pro Stufe', g: 120000, mats: [['w4', 10], ['b5', 10]], dur: 18000 },
+    { key: 'ausbilder', n: 'Ausbilder', d: 'Gehilfen-EP +10 % pro Stufe', g: 120000, mats: [['w2', 30], ['w1', 20]], dur: 18000 },
+    { key: 'tiefenkunde', n: 'Tiefenkunde', d: 'Abbau-Tempo +1 % pro Sohle Tiefe und Stufe', g: 150000, mats: [['b5', 15], ['w4', 10]], dur: 21600 },
+    { key: 'lagerkunde', n: 'Lagerkunde', d: 'Lagerhaus-Platz +20 % pro Stufe', g: 90000, mats: [['b2', 40], ['w2', 20]], dur: 14400 },
+  ];
+  /* ---------- Zwergenhalle: Gebäude ---------- */
+  const HALL = [
+    { key: 'lager', n: 'Lagerhaus', icon: '📦', lvl: 35, g: 30000, mats: [['b0', 40], ['b2', 30], ['w0', 20]], d: 'Viel Platz außerhalb des Rucksacks. Was dort liegt, wird nie verkauft.' },
+    { key: 'taverne', n: 'Taverne', icon: '🍺', lvl: 35, g: 40000, mats: [['w1', 20], ['b0', 40], ['b2', 20]], d: 'Gäste bieten kurze Aufgaben (bis 1 Std) für EP an. Jede Stufe +1 Angebot.' },
+    { key: 'bibliothek', n: 'Bibliothek', icon: '📚', lvl: 45, g: 80000, mats: [['w4', 10], ['b4', 30], ['w2', 20]], d: 'Fortgeschrittene Forschungen. Jede Stufe +1 Forschung gleichzeitig.' },
+    { key: 'zunft', n: 'Zunfthaus', icon: '🏛️', lvl: 40, g: 60000, mats: [['w2', 30], ['w5', 5], ['b5', 10]], d: 'Mehr Tagesaufträge (bis 5), Zunftsiegel und Änderungen am Großauftrag.' },
   ];
   const HELPER_MAT = [['w0', 5], ['w1', 5], ['w2', 5], ['w4', 3], ['w5', 3], ['w6', 3]];
 
@@ -197,7 +217,7 @@ const G = (() => {
   let S = null;
   let rev = 1;
   let REC = null;
-  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {}, lost() {}, queueDone() {}, bought() {} };
+  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {}, lost() {}, queueDone() {}, bought() {}, built() {}, tavern() {} };
 
   /* ---------- Hilfen ---------- */
   const set = k => (S && S.settings[k] != null && S.settings[k] !== '' ? +S.settings[k] : DEFAULTS[k]);
@@ -365,7 +385,7 @@ const G = (() => {
       (act.type === 'mine' ? 1 + e.mine : act.type === 'smelt' ? 1 + e.craft + e.smelt : act.type === 'smith' ? 1 + e.craft : 1);
     const tempo = set('tempo') * (sl ? 1 + 0.02 * S.up.bier : 1) * own;
     if (act.type === 'cut') return cutTime(act.i) / tempo;
-    if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (1 + 0.01 * S.up.schleifstein) * tempo);
+    if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (1 + 0.01 * S.up.schleifstein) * (1 + 0.01 * advLv('tiefenkunde') * act.i) * tempo);
     if (act.type === 'smelt') return item('b' + act.i).t / (ofen(S.up.ofen).mult * (1 + 0.02 * S.up.blasebalg) * tempo);
     return item('w' + act.i).t / (amboss(S.up.amboss).mult * (1 + 0.02 * S.up.zange) * tempo);
   }
@@ -390,7 +410,7 @@ const G = (() => {
   function helperXp(sl, idx, cat, amt) {
     if (!sl.hx) sl.hx = { abbau: 0, schmelzen: 0, schmieden: 0 };
     const before = hLevel(sl.hx[cat] || 0).L;
-    sl.hx[cat] = (sl.hx[cat] || 0) + amt * set('gehilfenEP');
+    sl.hx[cat] = (sl.hx[cat] || 0) + amt * set('gehilfenEP') * (1 + 0.1 * advLv('ausbilder'));
     const after = hLevel(sl.hx[cat]).L;
     if (after !== before) { bump(); if (!REC) hooks.helperUp(sl, cat, after, hRank(after) !== hRank(before) ? hRank(after) : ''); }
   }
@@ -398,6 +418,8 @@ const G = (() => {
   const shareOut = () => researched('lehrmeister') ? Math.min(0.5, 0.05 + 0.02 * S.up.lehre_out) : 0;
   // EP verteilen: Du bekommst nur deine eigenen (plus Zwergenlehre), Gehilfen nur ihre eigenen (plus Lehrmeister)
   function award(idx, sl, type, base, id, schuerf) {
+    const ta = S.tav && S.tav.active;
+    if (ta && ta.type === type && P(ta.type) + ta.i === id) ta.cnt++;
     const cat = CAT[type], skill = SKILL_OF[cat];
     if (idx === 0) {
       addXp(skill, base);
@@ -417,7 +439,7 @@ const G = (() => {
     return b;
   }
   const doubleChance = id => { const L = sk('bergbau'); return Math.min(0.6, 0.003 * L.lvl + 0.005 * L.m + 0.005 * S.up.hufeisen + eqStats().dbl + (id ? mBonus(id).dbl : 0)); };
-  const findChance = () => { const L = sk('schuerfen'); return (0.008 + 0.0002 * L.lvl + 0.0005 * L.m) * set('fundFaktor') * (1 + 0.03 * S.up.lupe) * (1 + eqStats().find); };
+  const findChance = () => { const L = sk('schuerfen'); return (0.008 + 0.0002 * L.lvl + 0.0005 * L.m) * set('fundFaktor') * (1 + 0.03 * S.up.lupe) * (1 + eqStats().find) * (1 + 0.1 * advLv('edelsteinkunde')); };
 
   function addXp(skill, amt) {
     amt *= set('epFaktor') * (1 + 0.01 * S.up.grubenkarte) * (1 + eqStats().xp) * (skill === 'bergbau' ? 1 + 0.01 * S.up.handschuhe : 1);
@@ -492,7 +514,7 @@ const G = (() => {
     const id = (a.type === 'smelt' ? 'b' : 'w') + a.i;
     const it = item(id);
     const inp = Object.assign({}, it.inp);
-    if (inp['o' + COAL] && a.type === 'smelt' && Math.random() < Math.min(0.9, 0.04 * S.up.schaufel)) delete inp['o' + COAL];
+    if (inp['o' + COAL] && a.type === 'smelt' && Math.random() < Math.min(0.9, 0.04 * S.up.schaufel + 0.1 * advLv('metallurgie'))) delete inp['o' + COAL];
     for (const k in inp) if ((S.inv[k] || 0) < inp[k]) return 'Braucht ' + inp[k] + '× ' + item(k).name;
     let inV = 0;
     const saved = Math.random() < (idx === 0 ? mBonus(id).save : hBonus(sl, CAT[a.type]).extra);
@@ -546,7 +568,7 @@ const G = (() => {
   // Wie viele Stück dürfen verkauft werden? (🔒 = keins, sonst alles über dem Mindestbestand)
   function reserveOf(id) {
     let r = S.minKeep[id] || 0;
-    if (researched('lagerverwalter')) S.goals.slice(0, goalSlots()).forEach(g => { if (g.id === id) r = Math.max(r, goalN(g)); });
+    if (researched('lagerverwalter')) S.goals.forEach(g => { if (g.id === id) r = Math.max(r, goalN(g)); });
     if (researched('lagerverwalter') && S.chainRes && S.chainRes[id]) r += S.chainRes[id];
     return r;
   }
@@ -565,15 +587,20 @@ const G = (() => {
     for (const id of Object.keys(S.truhe)) if (S.fsell[id]) g += sellFind(id, S.truhe[id]);
     return g;
   }
-  function walkTime() {
-    const a = S.slots[0].act; const i = a ? a.i : 0;
-    return Math.max(1, (set('wegBasis') + set('wegProSohle') * i) / set('tempo') / (1 + eqStats().way));
+  const WEG = { haendler: 'wegHaendler', koenig: 'wegKoenig', halle: 'wegHalle', lager: 'wegLager' };
+  // Wegzeit (hin und zurück). Du: mit Stiefeln. Auftragsmeister ('am'): 1,5× so lang, ohne Stiefel.
+  function walkTime(dest, who) {
+    dest = dest || 'haendler';
+    const a = S.slots[0].act; const i = Math.max(a ? a.i : 0, who === 'am' ? bestOre() : 0);
+    const per = set('wegProSohle') * (dest === 'lager' ? 2 / 3 : 1);
+    const base = (set(WEG[dest]) + per * i) / set('tempo') / (1 + 0.1 * advLv('handelswege'));
+    return Math.max(1, who === 'am' ? base * 1.5 : base / (1 + eqStats().way));
   }
   function startTrip() {
     if (S.trip && S.trip.dest === 'haendler' && S.trip.t < S.trip.dur / 2) { if (S.trip.sell) return 'Du bist schon unterwegs'; S.trip.sell = true; bump(); return ''; }
     if (S.trip) return 'Du bist schon unterwegs';
     if (!hasSellable()) return 'Nichts zu verkaufen';
-    S.trip = { t: 0, dur: walkTime(), sold: false, gold: 0, dest: 'haendler', loads: [], buys: [], sell: true }; bump();
+    S.trip = { t: 0, dur: walkTime('haendler'), sold: false, gold: 0, dest: 'haendler', loads: [], buys: [], sell: true }; bump();
     return '';
   }
   function tickTrip(dt) {
@@ -582,12 +609,13 @@ const G = (() => {
     if (!tr.sold && tr.t >= tr.dur / 2) {
       tr.sold = true;
       if (tr.dest === 'koenig') dropLoads(tr.loads || []);
+      else if (tr.dest === 'lager') lagerArrive(tr);
       else {
-        if (tr.sell !== false) { tr.gold = sellAll(); if (!REC && tr.gold > 0) hooks.sold(tr.gold); }
+        if (tr.dest === 'haendler' && tr.sell !== false) { tr.gold = sellAll(); if (!REC && tr.gold > 0) hooks.sold(tr.gold); }
         (tr.buys || []).forEach(applyBuy);
       }
     }
-    if (tr.t >= tr.dur) { S.trip = null; bump(); }
+    if (tr.t >= tr.dur) { if (tr.dest === 'lager') lagerReturn(tr); S.trip = null; bump(); }
   }
   function transPer() {
     const tr = trans(S.up.transport);
@@ -616,7 +644,11 @@ const G = (() => {
   /* ---------- Forschung, Schichtplan, Lagerverwalter ---------- */
   const researched = k => !!(S.research && S.research.done[k]);
   const qSlots = () => researched('schichtplan') ? 1 + S.up.schichtplan : 0;
-  const goalSlots = () => 2 + S.up.ziele;
+  const goalSlots = () => 2 + S.up.ziele;                                       // 📦 Lagervorrat (dauerhaft)
+  const orderSlots = () => 2 + (S.up.auftragsbuch || 0) + (S.slotGrant || 0);  // 📋 Aufträge (einmalig)
+  const isOrder = g => !!g.src || !!g.once;
+  const orderCount = () => S.goals.filter(g => isOrder(g) && !g.ready).length;
+  const stockCount = () => S.goals.filter(g => !isOrder(g)).length;
   const qActive = () => researched('schichtplan') && S.queue.length > 0;
   function qCur() { if (S.qIdx >= S.queue.length) S.qIdx = Math.max(0, S.queue.length - 1); return S.queue[S.qIdx]; }
   function qSync() {
@@ -639,15 +671,187 @@ const G = (() => {
   // neuer Eintrag nach einem fertigen Plan: direkt damit weitermachen
   function qResume() { if (S.qDone) { S.qDone = false; S.qIdx = S.queue.length - 1; const c = qCur(); c.cnt = 0; c.sec = 0; bump(); qSync(); } }
   function qReset() { S.qDone = false; S.qIdx = 0; S.queue.forEach(e => { e.cnt = 0; e.sec = 0; }); bump(); qSync(); }
+  const resLanes = () => 1 + ((S.hall && S.hall.bibliothek) || 0);
+  const advLv = k => (S.research && S.research.lv && S.research.lv[k]) || 0;
   function tickResearch(dt) {
-    const c = S.research.cur; if (!c) return;
-    c.t += dt * set('tempo');
-    if (c.t >= c.dur) {
-      S.research.done[c.key] = true; S.research.cur = null;
+    const run = S.research.run; if (!run || !run.length) return;
+    run.forEach(c => { c.t += dt * set('tempo'); });
+    const done = run.filter(c => c.t >= c.dur);
+    if (!done.length) return;
+    S.research.run = run.filter(c => c.t < c.dur);
+    done.forEach(c => {
+      if (c.key.startsWith('adv_')) { const k = c.key.slice(4); S.research.lv[k] = advLv(k) + 1; }
+      else S.research.done[c.key] = true;
       if (c.key === 'schichtplan' && !S.up.schichtplan) S.up.schichtplan = 1;
-      bump();
       if (REC) REC.research = c.key; else hooks.research(c.key);
+    });
+    bump();
+  }
+  /* ---------- Zwergenhalle: Bauen ---------- */
+  const hallLv = k => (S.hall && S.hall[k]) || 0;
+  function hallEntry(key) {
+    const k = key.slice(5), h = HALL.find(x => x.key === k); if (!h) return null;
+    const L = hallLv(k);
+    let req = '';
+    if (!researched('zwergenhalle')) req = 'Forschung Zwergenhalle';
+    else if (!reqMet('bergbau', h.lvl)) req = reqText('bergbau', h.lvl);
+    const busy = !!S.build || Object.keys(S.pendBuy).some(x => x.startsWith('hall_') && x !== key);
+    return { key, title: h.n, icon: h.icon, d: h.d, L, price: cost(h.g * Math.pow(3, L)), mats: h.mats.map(([id, n]) => M(id, n * (1 + 0.6 * L))), dur: 3600 * Math.pow(1.6, L), req, busy };
+  }
+  function tickBuild(dt) {
+    const b = S.build; if (!b) return;
+    b.t += dt * set('tempo');
+    if (b.t < b.dur) return;
+    S.hall[b.key] = hallLv(b.key) + 1; S.build = null; bump();
+    if (b.key === 'zunft') extendOrders();
+    if (REC) REC.built = b.key; else hooks.built(b.key);
+  }
+  /* ---------- Lagerhaus ---------- */
+  const lagerCap = () => hallLv('lager') ? Math.round(200 * Math.pow(1.5, hallLv('lager') - 1) * (1 + 0.2 * advLv('lagerkunde'))) : 0;
+  const lagerUsed = () => { let u = 0; for (const id in S.lager) u += S.lager[id]; return u; };
+  function lagerAdd(id, n) { if (n <= 0) return; S.lager[id] = (S.lager[id] || 0) + n; bump(); }
+  function lagerRem(id, n) { S.lager[id] -= n; if (S.lager[id] <= 0) delete S.lager[id]; bump(); }
+  // Gang zum Lagerhaus: store = einlagern, fetch = abholen (who: 'self' | 'am')
+  function startLager(store, fetch, who) {
+    if (!hallLv('lager')) return 'Noch kein Lagerhaus';
+    const tr = who === 'am' ? S.amTrip : S.trip;
+    if (tr && !(tr.dest === 'lager' && tr.t < tr.dur / 2)) return who === 'am' ? 'Der Auftragsmeister ist gerade unterwegs' : 'Du bist schon unterwegs';
+    let inStore = tr ? (tr.store || []).reduce((a, x) => a + x[1], 0) : 0;
+    const st = [], fe = [];
+    (store || []).forEach(([id, n]) => {
+      n = Math.min(n, S.inv[id] || 0, lagerCap() - lagerUsed() - inStore);
+      if (n > 0) { remItem(id, n); st.push([id, n]); inStore += n; }
+    });
+    (fetch || []).forEach(([id, n]) => { n = Math.min(n, (S.lager[id] || 0)); if (n > 0) { lagerRem(id, n); fe.push([id, n]); } });
+    if (!st.length && !fe.length) return store && store.length ? 'Lagerhaus ist voll' : 'Nichts zu tragen';
+    if (tr) { tr.store = (tr.store || []).concat(st); tr.fetch = (tr.fetch || []).concat(fe); }
+    else {
+      const t = { t: 0, dur: walkTime('lager', who), dest: 'lager', store: st, fetch: fe, loads: [], buys: [], done: false, sold: false };
+      if (who === 'am') S.amTrip = t; else S.trip = t;
     }
+    bump(); return '';
+  }
+  function lagerArrive(tr) { (tr.store || []).forEach(([id, n]) => lagerAdd(id, n)); tr.store = []; }
+  function lagerReturn(tr) {
+    (tr.fetch || []).forEach(([id, n]) => {
+      const fit = Math.max(0, Math.min(n, capacity() - invCount()));
+      if (fit > 0) addItem(id, fit);
+      if (n - fit > 0) lagerAdd(id, n - fit);   // passt nicht mehr: bleibt im Lager
+    });
+    tr.fetch = [];
+  }
+  // Auftragsmeister: Benötigtes aus dem Lager holen, Überschuss einlagern
+  function amLager() {
+    if (!hallLv('lager') || S.amTrip) return false;
+    const cap = capacity(), used = invCount();
+    const need = {};
+    if (S.chainRes) for (const id in S.chainRes) need[id] = (need[id] || 0) + S.chainRes[id];
+    S.goals.forEach(g => {
+      if (g.off) return;
+      const n = isOrder(g) ? goalN(g) : (g.n - stockOf(g.id) > 0 ? g.n : 0);
+      if (n <= 0) return;
+      need[g.id] = Math.max(need[g.id] || 0, n);
+      const miss = n - (S.inv[g.id] || 0) - (S.lager[g.id] || 0);
+      if (miss > 0) { const mk = chain(g.id, miss, true).make; for (const id in mk) if (id !== g.id) need[id] = Math.max(need[id] || 0, mk[id] + (S.inv[id] || 0)); }
+    });
+    let room = Math.floor((cap - used) * 0.5);
+    const fetch = [];
+    for (const id in need) {
+      if (room <= 0) break;
+      const miss = need[id] - (S.inv[id] || 0), have = S.lager[id] || 0;
+      const n = Math.min(miss, have, room);
+      if (n > 0) { fetch.push([id, n]); room -= n; }
+    }
+    if (fetch.length) return !startLager([], fetch, 'am');
+    if (S.amStore && used > cap * 0.8) {
+      let over = used - Math.floor(cap * 0.6);
+      const store = [];
+      for (const id of Object.keys(S.inv)) {
+        if (over <= 0) break;
+        const ex = (S.inv[id] || 0) - (need[id] || 0) - reserveOf(id);
+        const n = Math.min(ex, over);
+        if (n > 0) { store.push([id, n]); over -= n; }
+      }
+      if (store.length) return !startLager(store, [], 'am');
+    }
+    return false;
+  }
+  /* ---------- Taverne ---------- */
+  function tavOffers() {
+    const L = hallLv('taverne'); if (!L) return;
+    const hour = Math.floor(Date.now() / 3600000);
+    if (S.tav.hour === hour && S.tav.offers) return;
+    const r = rng('taverne' + hour);
+    const b = bestOre(), acts = [];
+    for (let i = Math.max(0, b - 2); i <= b; i++) {
+      acts.push({ type: 'mine', i });
+      if (!ore(i).noBar) { if (!actReq({ type: 'smelt', i })) acts.push({ type: 'smelt', i }); if (!actReq({ type: 'smith', i })) acts.push({ type: 'smith', i }); }
+    }
+    const helpers = S.slots.length - 1, offers = [];
+    for (let k = 0; k < 1 + L; k++) {
+      const a = acts[Math.floor(r() * acts.length)];
+      const mins = [10, 15, 20, 30, 45, 60][Math.floor(r() * 6)];
+      const it = item(P(a.type) + a.i);
+      const n = Math.max(3, Math.round(mins * 60 / duration(a, 0) * 0.7 * (1 + 0.3 * helpers)));
+      offers.push({ type: a.type, i: a.i, mins, n, xp: Math.round(it.xp * n * 2.5), skill: SKILL_OF[CAT[a.type]] });
+    }
+    S.tav.hour = hour; S.tav.offers = offers; bump();
+  }
+  function tavAccept(k) {
+    if (S.tav.active) return 'Du hast schon eine Aufgabe';
+    const o = S.tav.offers && S.tav.offers[k]; if (!o) return 'Nicht mehr da';
+    S.tav.offers.splice(k, 1);
+    S.tav.active = Object.assign({}, o, { start: S.stats.played, cnt: 0 }); bump(); return '';
+  }
+  function tickTav() {
+    const a = S.tav && S.tav.active; if (!a) return;
+    if (a.cnt >= a.n) { addXp(a.skill, a.xp); S.tav.active = null; bump(); if (REC) REC.tav = (REC.tav || 0) + 1; else hooks.tavern(a, true); return; }
+    if (S.stats.played - a.start > a.mins * 60) { S.tav.active = null; bump(); if (!REC) hooks.tavern(a, false); }
+  }
+  /* ---------- Zunfthaus ---------- */
+  const dailyCount = () => 3 + Math.min(2, hallLv('zunft'));
+  function extendOrders() {
+    if (!S.orders) return;
+    const want = dailyCount();
+    if (S.orders.list.length >= want) return;
+    const extra = genOrders(S.orders.date, want, S.orders.list.map(o => o.id));
+    for (let k = S.orders.list.length; k < want; k++) { const o = extra.list[k]; o.k = k; S.orders.list.push(o); }
+    S.orders.bonus = false; bump();
+  }
+  const MOD_COST = { swap: 3, less: 4, more: 5 };
+  const modCost = kind => MOD_COST[kind] * Math.pow(2, (S.weekly && S.weekly.mods) || 0);
+  function weekReward(W) {
+    let gold = 0; const xp = {};
+    W.list.forEach(w => { const it = item(w.id); gold += it.v * w.n * 4; xp[it.skill] = (xp[it.skill] || 0) + it.xp * w.n * 0.8; });
+    const mul = W.mul || 1;
+    W.gold = Math.round(gold * set('preisFaktor') * mul);
+    for (const s in xp) xp[s] *= mul;
+    W.xp = xp;
+  }
+  function weekMod(kind, k) {
+    const W = S.weekly;
+    if (!hallLv('zunft')) return 'Braucht ein Zunfthaus';
+    if (!W || W.done) return 'Großauftrag ist schon erledigt';
+    const c = modCost(kind);
+    if ((S.siegel || 0) < c) return 'Braucht ' + c + ' Zunftsiegel';
+    if (kind === 'swap') {
+      const w = W.list[k]; if (!w) return 'Nicht da';
+      if (w.got > 0 || w.pend) return 'Schon beliefert – tauschen geht nicht mehr';
+      const it0 = item(w.id), b = bestOre(), pool = [];
+      for (let i = 0; i <= b; i++) {
+        const id = (it0.kind === 'ore' ? 'o' : it0.kind === 'bar' ? 'b' : 'w') + i;
+        if ((it0.kind === 'ore' || !ore(i).noBar) && !W.list.some(x => x.id === id) && !actReq(actOf(id))) pool.push(id);
+      }
+      if (!pool.length) return 'Nichts zum Tauschen da';
+      const nid = pool[Math.floor(Math.random() * pool.length)];
+      S.goals = S.goals.filter(g => !(g.src === 'week' && g.ref === k));
+      w.id = nid;
+    } else if (kind === 'less') {
+      const w = W.list[k]; if (!w) return 'Nicht da';
+      w.n = Math.max(w.got + (w.pend || 0), Math.round(w.n * 0.75));
+    } else W.mul = (W.mul || 1) * 1.25;
+    S.siegel -= c; W.mods = (W.mods || 0) + 1;
+    weekReward(W); bump(); return '';
   }
   function stepFor(id, depth) {
     depth = depth || 0;
@@ -684,11 +888,15 @@ const G = (() => {
     m(id, useStock ? Math.max(0, qty - (S.inv[id] || 0)) : qty, 0);
     return { gross, make };
   }
-  function addGoal(id, n) {
+  // once = einmaliger Auftrag (Auftragsliste), sonst Dauervorrat (Lagervorrat)
+  function addGoal(id, n, once) {
     if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter';
-    if (S.goals.length >= goalSlots()) return 'Kein Lagerziel-Platz frei';
-    S.goals.push({ id, n }); bump(); return '';
+    if (once) { if (orderCount() >= orderSlots()) return 'Kein Auftragsplatz frei'; S.goals.push({ id, n, once: true }); }
+    else { if (stockCount() >= goalSlots()) return 'Kein Platz im Lagervorrat frei'; S.goals.push({ id, n }); }
+    bump(); return '';
   }
+  // Bestand inklusive Lagerhaus
+  const stockOf = id => (S.inv[id] || 0) + ((S.lager && S.lager[id]) || 0);
   // Auftragsmeister = Logistik: Aufträge in die Liste setzen und Auftragsziele selbst abgeben
   let amT = 0;
   function auftragsmeister(dt) {
@@ -697,7 +905,7 @@ const G = (() => {
     if (S.goals.some(g => g.src)) cleanGoals();
     // neue Aufträge automatisch unten in die Liste (solange Plätze frei sind)
     const addLink = (kind, k) => {
-      if (findLink(kind, k) >= 0 || S.goals.length >= goalSlots()) return;
+      if (findLink(kind, k) >= 0 || orderCount() >= orderSlots()) return;
       const id = kind === 'order' ? S.orders.list[k].id : S.weekly.list[k].id;
       const g = { id, n: 0, src: kind, ref: k };
       if (kind === 'order') g.date = S.orders.date; else g.week = S.weekly.week;
@@ -716,6 +924,7 @@ const G = (() => {
     // selbst zum König laufen (nur für Auftragsziele in der Liste)
     if (S.amTrip) return;
     const want = [];
+    // fertige Aufträge (aus der Liste verschwunden, aber reserviert) ebenfalls abgeben
     S.goals.forEach(g => {
       if (g.src === 'order' && g.date === S.orders.date && orderReady(S.orders.list[g.ref])) want.push(['order', g.ref]);
       if (g.src === 'week' && S.weekly && g.week === S.weekly.week) {
@@ -725,8 +934,9 @@ const G = (() => {
     });
     if (want.length) {
       const loads = packLoads(want);
-      if (loads.length) { S.amTrip = { t: 0, dur: Math.max(1, set('wegBasis')), loads, done: false }; bump(); }
+      if (loads.length) { S.amTrip = { t: 0, dur: walkTime('koenig', 'am'), loads, dest: 'koenig', done: false }; bump(); return; }
     }
+    amLager();
   }
   // Lagerverwalter: plant die ganze Kette nach Priorität der Liste, achtet auf den Platz im Rucksack,
   // teilt nach Einsatzbereich, Fach und Stufe ein und setzt niemanden mitten in der Arbeit um.
@@ -740,11 +950,25 @@ const G = (() => {
     // 1. Bedarf aus der Liste
     const needs = [];
     const nf = Math.min(1, Math.max(0, set('nachfuell')));
-    S.goals.slice(0, goalSlots()).forEach((g, gi) => {
-      const have = S.inv[g.id] || 0;
-      const gn = goalN(g);
-      if (g.src) g.on = have < gn;   // Auftragsziel: ohne Nachfüllgrenze
-      else if (have >= gn) g.on = false; else if (have < gn * nf || g.on === undefined) g.on = have < gn;
+    // 📋 Aufträge zuerst: fertige verschwinden aus der Liste (bleiben reserviert), einmalige eigene werden gelöscht
+    let oi = 0;
+    S.goals.forEach((g, gi) => {
+      if (!isOrder(g) || g.ready) return;
+      const have = stockOf(g.id), gn = goalN(g);
+      if (gn > 0 && have >= gn) { if (g.once) g.dead = true; else g.ready = true; bump(); return; }
+      if (oi++ >= orderSlots()) { g.off = true; return; }
+      g.off = false; g.on = have < gn;
+      if (g.on) needs.push({ id: g.id, q: gn - have, goal: gi, area: AREA_OF(g) });
+    });
+    if (S.goals.some(g => g.dead)) S.goals = S.goals.filter(g => !g.dead);
+    // 📦 Lagervorrat danach, mit Nachfüllgrenze
+    let si = 0;
+    S.goals.forEach((g, gi) => {
+      if (isOrder(g)) return;
+      if (si++ >= goalSlots()) { g.off = true; return; }
+      g.off = false;
+      const have = stockOf(g.id), gn = goalN(g);
+      if (have >= gn) g.on = false; else if (have < gn * nf || g.on === undefined) g.on = have < gn;
       if (g.on) needs.push({ id: g.id, q: gn - have, goal: gi, area: AREA_OF(g) });
     });
     // 2. Kette je Bedarf; Material für höhere Ziele ist für niedrigere gesperrt; Zutaten werden vor Verkauf geschützt
@@ -761,7 +985,7 @@ const G = (() => {
         const it = item(id);
         for (const x in it.inp) {
           const req = q * it.inp[x];
-          const av = Math.max(0, (S.inv[x] || 0) - (alloc[x] || 0));
+          const av = Math.max(0, stockOf(x) - (alloc[x] || 0));
           const use = Math.min(av, req);
           alloc[x] = (alloc[x] || 0) + use;
           reserve[x] = (reserve[x] || 0) + use;
@@ -852,8 +1076,9 @@ const G = (() => {
     // Status je Lagerziel
     S.goals.forEach((g, gi) => {
       const nd = needs.find(x => x.goal === gi);
-      if (gi >= goalSlots()) g.info = 'inaktiv';
-      else if (!nd) g.info = (S.inv[g.id] || 0) >= goalN(g) ? (g.src ? '✓ genug für den Auftrag' : '✓ voll') : 'ruht – über der Nachfüllgrenze';
+      if (g.off) g.info = 'inaktiv – kein Platz';
+      else if (g.ready) g.info = '✓ fertig – reserviert';
+      else if (!nd) g.info = stockOf(g.id) >= goalN(g) ? (isOrder(g) ? '✓ genug für den Auftrag' : '✓ voll') : 'ruht – über der Nachfüllgrenze';
       else {
         const n = managed.filter(h => h.act && nd.D[P(h.act.type) + h.act.i] > 0).length;
         g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && tight ? 'wartet – Rucksack fast voll' : 'wartet – höheres Ziel hat Vorrang';
@@ -871,6 +1096,8 @@ const G = (() => {
     S.stats.played += dt;
     vorarbeiter();
     tickResearch(dt);
+    tickBuild(dt);
+    tickTav();
     manager(dt);
     qSync();
     tickAmTrip(dt);
@@ -905,7 +1132,8 @@ const G = (() => {
   }
 
   /* ---------- Aufträge ---------- */
-  function genOrders(date) {
+  function genOrders(date, count, taken) {
+    count = count || dailyCount();
     const r = rng(date + 'zwergenkoenig');
     const b = bestOre();
     const ores = [], bars = [], wares = [];
@@ -925,11 +1153,13 @@ const G = (() => {
       if (!ore(i).noBar && !actReq({ type: 'smelt', i })) old.push('b' + i);
     }
     const cats = [top(ores), second, old];
+    while (cats.length < count) cats.push(cats.length % 2 ? (bars.length ? bars.slice(-4) : top(ores)) : ores.slice(-4));
     const used = {}, list = [];
+    (taken || []).forEach(id => { used[id] = 1; });
     const lim = Math.max(3, Math.floor(capacity() * 0.75));
     cats.forEach((c, k) => {
       let id = c[Math.floor(r() * c.length)];
-      if (used[id]) id = c.find(x => !used[x]) || id;
+      if (used[id]) id = c.find(x => !used[x]) || ores.concat(bars, wares).reverse().find(x => !used[x]) || id;
       used[id] = 1;
       const it = item(id);
       const isOld = k === 2;
@@ -942,6 +1172,8 @@ const G = (() => {
   }
   /* ---------- Auftragsziele: Lagerziele, die direkt an einem Auftrag hängen ---------- */
   function shopEntry(key) {
+    if (!key) return null;
+    if (key.startsWith('hall_')) return hallEntry(key);
     if (key.startsWith('eq_')) {
       const slot = key.slice(3), e = S.equip[slot]; if (!e) return null;
       const rc = eqRecipe(slot, e.t + 1);
@@ -981,7 +1213,7 @@ const G = (() => {
     if (!researched('bestellbuch')) return 'Braucht Forschung Bestellbuch';
     if (S.goals.some(g => g.src === 'shop' && g.ref === key)) { S.goals = S.goals.filter(g => !(g.src === 'shop' && g.ref === key)); bump(); return 'removed'; }
     const e = shopEntry(key); if (!e || e.maxed || !(e.mats || []).length) return 'Keine Materialien nötig';
-    if (S.goals.length + e.mats.length > goalSlots()) return 'Nicht genug Lagerziel-Plätze (' + e.mats.length + ' nötig)';
+    if (orderCount() + e.mats.length > orderSlots()) return 'Nicht genug Auftragsplätze (' + e.mats.length + ' nötig)';
     e.mats.forEach(([id]) => S.goals.push({ id, n: 0, src: 'shop', ref: key, title: e.title, auto: false }));
     bump(); return '';
   }
@@ -991,7 +1223,7 @@ const G = (() => {
     if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter';
     const i = findLink(kind, k);
     if (i >= 0) { S.goals.splice(i, 1); bump(); return 'removed'; }
-    if (S.goals.length >= goalSlots()) return 'Kein Lagerziel-Platz frei';
+    if (orderCount() >= orderSlots()) return 'Kein Auftragsplatz frei';
     const id = kind === 'order' ? S.orders.list[k].id : S.weekly.list[k].id;
     const g = { id, n: 0, src: kind, ref: k };
     if (kind === 'order') g.date = S.orders.date; else g.week = S.weekly.week;
@@ -1003,6 +1235,8 @@ const G = (() => {
   function checkOrders() {
     const t = todayStr();
     if (!S.orders || S.orders.date !== t) { S.orders = genOrders(t); bump(); }
+    else if (S.orders.list.length < dailyCount()) extendOrders();
+    if (hallLv('taverne')) tavOffers();
     if (S.goals && S.goals.some(g => g.src)) cleanGoals();
     const wk = weekKey();
     if (!S.weekly || S.weekly.week !== wk) {
@@ -1049,9 +1283,9 @@ const G = (() => {
       const n = Math.round(it.kind === 'ore' ? base : it.kind === 'bar' ? base / 3 : base / 10);
       list.push({ id, n: Math.max(10, n), got: 0 });
     });
-    let gold = 0; const xp = {};
-    list.forEach(w => { const it = item(w.id); gold += it.v * w.n * 4; xp[it.skill] = (xp[it.skill] || 0) + it.xp * w.n * 0.8; });
-    return { week, list, done: false, am: false, gold: Math.round(gold * set('preisFaktor')), xp };
+    const W = { week, list, done: false, am: false, mods: 0, mul: 1 };
+    weekReward(W);
+    return W;
   }
   // Abgeben: 🔒 gilt nur fürs Verkaufen, der Mindestbestand bleibt immer im Rucksack
   const giveable = id => Math.max(0, (S.inv[id] || 0) - (S.minKeep[id] || 0));
@@ -1079,9 +1313,11 @@ const G = (() => {
     S.gold += o.gold * zf; S.stats.gold += o.gold * zf;
     addXp(o.skill, o.xp * zf);
     o.done = true; bump();
+    if (hallLv('zunft')) S.siegel = (S.siegel || 0) + 1;
     let extra = null;
     if (S.orders.list.every(x => x.done) && !S.orders.bonus) {
       S.orders.bonus = true;
+      if (hallLv('zunft')) S.siegel = (S.siegel || 0) + 2;
       const g = Math.round(S.orders.list.reduce((a, x) => a + x.gold, 0) * 0.5);
       S.gold += g; S.stats.gold += g;
       const f = rollFind(true);
@@ -1130,7 +1366,7 @@ const G = (() => {
     const loads = packLoads([[kind, k]]);
     if (!loads.length) return 'Nichts zum Abgeben';
     if (S.trip) S.trip.loads.push(...loads);
-    else S.trip = { t: 0, dur: walkTime(), dest: 'koenig', loads, sold: false, gold: 0 };
+    else S.trip = { t: 0, dur: walkTime('koenig'), dest: 'koenig', loads, sold: false, gold: 0 };
     bump();
     return '';
   }
@@ -1138,8 +1374,8 @@ const G = (() => {
   function tickAmTrip(dt) {
     const tr = S.amTrip; if (!tr) return;
     tr.t += dt * set('tempo');
-    if (!tr.done && tr.t >= tr.dur / 2) { tr.done = true; if (tr.dest === 'haendler') (tr.buys || []).forEach(applyBuy); else dropLoads(tr.loads); }
-    if (tr.t >= tr.dur) { S.amTrip = null; bump(); }
+    if (!tr.done && tr.t >= tr.dur / 2) { tr.done = true; if (tr.dest === 'koenig') dropLoads(tr.loads); else if (tr.dest === 'lager') lagerArrive(tr); else (tr.buys || []).forEach(applyBuy); }
+    if (tr.t >= tr.dur) { if (tr.dest === 'lager') lagerReturn(tr); S.amTrip = null; bump(); }
   }
 
   /* ---------- Kaufen ---------- */
@@ -1151,13 +1387,21 @@ const G = (() => {
     // Forschung
     RESEARCH.forEach(r => {
       if (researched(r.key)) { add({ sec: 'forschung', key: 'res_' + r.key, title: r.n, d: r.d, cur: 'Erforscht', maxed: true, research: true }); return; }
-      const running = !!(S.research.cur && S.research.cur.key === r.key);
+      const running = S.research.run.some(c => c.key === r.key);
       let req = reqMet('bergbau', r.lvl) ? '' : reqText('bergbau', r.lvl);
       if (r.needUp && !S.up[r.needUp]) req = r.needTxt;
       if (r.needRes && !researched(r.needRes)) req = r.needTxt;
       if (r.needHelper && !S.up.gehilfen) req = 'einen Gehilfen';
       add({ sec: 'forschung', key: 'res_' + r.key, title: r.n, cur: 'Dauer ' + fmtTime(r.dur / set('tempo')), next: '', eff: r.d, d: r.d, price: cost(r.g), req,
-        mats: r.nocap ? r.mats.map(m => [m[0], m[1]]) : r.mats.map(m => M(m[0], m[1])), research: true, running, busy: (!!S.research.cur || Object.keys(S.pendBuy || {}).some(k => k.startsWith('res_'))) && !running });
+        mats: r.nocap ? r.mats.map(m => [m[0], m[1]]) : r.mats.map(m => M(m[0], m[1])), research: true, running, busy: resBusy() && !running });
+    });
+    // Bibliothek: fortgeschrittene Forschungen
+    ADV.forEach(a => {
+      const key = 'res_adv_' + a.key, lv = advLv(a.key);
+      const running = S.research.run.some(c => c.key === 'adv_' + a.key) || !!S.pendBuy[key];
+      add({ sec: 'forschung', key, title: '📚 ' + a.n, cur: 'Stufe ' + lv + ' · Dauer ' + fmtTime(a.dur * Math.pow(1.5, lv) / set('tempo')), next: 'Stufe ' + (lv + 1), eff: a.d, d: a.d,
+        price: cost(a.g * Math.pow(2.5, lv)), req: hallLv('bibliothek') ? '' : 'Bibliothek (Zwergenhalle)', mats: a.mats.map(([id, n]) => M(id, n * (1 + 0.5 * lv))),
+        research: true, adv: a.key, running: S.research.run.some(c => c.key === 'adv_' + a.key), busy: resBusy() && !running });
     });
     // Werkzeug
     const p = pick(u.hacke + 1);
@@ -1202,7 +1446,9 @@ const G = (() => {
       add({ sec: 'handel', key, title: n, cur: Math.round(cur * 100) + ' %', next: Math.round(Math.min(0.5, cur + 0.02) * 100) + ' %', eff: dir + ': ' + Math.round(Math.min(0.5, cur + 0.02) * 100) + ' % der EP',
         small: true, d: dir, price: cost(40000 * Math.pow(2.2, lv)), req: '', mats: [M(mat, 5 * Math.pow(1.5, lv))] });
     });
-    if (researched('lagerverwalter')) add({ sec: 'handel', key: 'ziele', title: 'Lagerbuch', cur: goalSlots() + ' Lagerziele', next: (goalSlots() + 1) + ' Lagerziele',
+    if (researched('lagerverwalter')) add({ sec: 'handel', key: 'auftragsbuch', title: 'Auftragsbuch', cur: orderSlots() + ' Auftragsplätze', next: (orderSlots() + 1) + ' Auftragsplätze',
+      eff: 'ein Auftragsplatz mehr (📋 einmalige Aufträge)', price: cost(40000 * Math.pow(3, u.auftragsbuch || 0)), req: '', mats: [M('w2', 10 * Math.pow(1.6, u.auftragsbuch || 0))] });
+    if (researched('lagerverwalter')) add({ sec: 'handel', key: 'ziele', title: 'Lagerbuch', cur: goalSlots() + ' Plätze im Lagervorrat', next: (goalSlots() + 1) + ' Plätze',
       eff: 'ein Lagerziel mehr', price: cost(20000 * Math.pow(2.5, u.ziele)), req: '', mats: [M('b2', 10 * Math.pow(1.5, u.ziele))] });
     if (!u.vorarbeiter) add({ sec: 'handel', key: 'vorarbeiter', title: 'Vorarbeiter', cur: 'keiner', next: 'Vorarbeiter Durin', eff: 'wechselt automatisch zum besten Erz',
       price: cost(6000), req: reqMet('bergbau', 20) ? '' : reqText('bergbau', 20), mats: [M('w0', 10)] });
@@ -1219,9 +1465,19 @@ const G = (() => {
   function fmtH(h) { const m = Math.round(h * 60); return Math.floor(m / 60) + ' Std' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); }
   function fmtSec(s) { return s >= 60 ? fmtTime(s) : (s < 10 ? s.toFixed(1).replace('.', ',') : Math.round(s)) + ' s'; }
   // Kaufen = Gold/Material zahlen (beim Losgehen) + Wirkung beim Händler (applyBuy)
+  const resBusy = () => S.research.run.length + Object.keys(S.pendBuy || {}).filter(k => k.startsWith('res_')).length >= resLanes();
   function payBuy(key, viaSmith) {
     if (S.pendBuy && S.pendBuy[key]) return 'Wird schon geliefert';
     if (key.startsWith('eq_')) return eqPay(key.slice(3));
+    if (key.startsWith('hall_')) {
+      const e = hallEntry(key); if (!e) return 'Nicht verfügbar';
+      if (e.req) return 'Braucht ' + e.req;
+      if (e.busy) return 'Es wird schon gebaut';
+      if (S.gold < e.price) return 'Nicht genug Gold';
+      for (const [id, n] of e.mats) if ((S.inv[id] || 0) < n) return 'Braucht ' + n + '× ' + item(id).name;
+      S.gold -= e.price; for (const [id, n] of e.mats) remItem(id, n);
+      return '';
+    }
     const e = shopList().find(x => x.key === key);
     if (!e || e.maxed) return 'Nicht verfügbar';
     if (e.research) {
@@ -1252,9 +1508,15 @@ const G = (() => {
     delete S.pendBuy[key];
     S.goals = S.goals.filter(g => !(g.src === 'shop' && g.ref === key));
     if (key.startsWith('eq_')) { eqApply(key.slice(3)); return; }
+    if (key.startsWith('hall_')) { const e = hallEntry(key); S.build = { key: key.slice(5), t: 0, dur: e.dur }; bump(); if (!REC) hooks.bought(key); return; }
+    if (key.startsWith('res_adv_')) {
+      const k = key.slice(8), a = ADV.find(x => x.key === k);
+      S.research.run.push({ key: 'adv_' + k, t: 0, dur: a.dur * Math.pow(1.5, advLv(k)) });
+      bump(); if (!REC) hooks.bought(key); return;
+    }
     if (key.startsWith('res_')) {
       const r = RESEARCH.find(x => 'res_' + x.key === key);
-      if (!S.research.cur) S.research.cur = { key: r.key, t: 0, dur: r.dur };
+      S.research.run.push({ key: r.key, t: 0, dur: r.dur });
       bump(); if (!REC) hooks.bought(key); return;
     }
     if (key === 'vorarbeiter') S.up.vorarbeiter = 1;
@@ -1266,22 +1528,23 @@ const G = (() => {
   // Kauf auf den Weg bringen: selbst gehen ('self') oder Auftragsmeister schicken ('am')
   function startPurchase(key, who, viaSmith) {
     if (S.pendBuy[key]) return 'Wird schon geliefert';
+    const dest = key.startsWith('hall_') ? 'halle' : 'haendler';
     if (who === 'am') {
       if (!researched('auftragsmeister')) return 'Braucht Forschung Auftragsmeister';
       const t = S.amTrip;
-      if (t && !(t.dest === 'haendler' && t.t < t.dur / 2)) return 'Der Auftragsmeister ist gerade unterwegs';
+      if (t && !(t.dest === dest && t.t < t.dur / 2)) return 'Der Auftragsmeister ist gerade unterwegs';
     } else {
       const t = S.trip;
-      if (t && !(t.dest === 'haendler' && t.t < t.dur / 2)) return 'Du bist schon unterwegs';
+      if (t && !(t.dest === dest && t.t < t.dur / 2)) return 'Du bist schon unterwegs';
     }
     const r = payBuy(key, viaSmith); if (r) return r;
     S.pendBuy[key] = true;
     if (who === 'am') {
       if (S.amTrip) S.amTrip.buys.push(key);
-      else S.amTrip = { t: 0, dur: Math.max(1, set('wegBasis') * 1.5), loads: [], buys: [key], dest: 'haendler', done: false };
+      else S.amTrip = { t: 0, dur: walkTime(dest, 'am'), loads: [], buys: [key], dest, done: false };
     } else {
       if (S.trip) S.trip.buys = (S.trip.buys || []).concat(key);
-      else S.trip = { t: 0, dur: walkTime(), sold: false, gold: 0, dest: 'haendler', loads: [], buys: [key], sell: false };
+      else S.trip = { t: 0, dur: walkTime(dest), sold: false, gold: 0, dest, loads: [], buys: [key], sell: false };
     }
     bump();
     return '';
@@ -1366,9 +1629,10 @@ const G = (() => {
   /* ---------- Speichern ---------- */
   function fresh() {
     return { v: 1, gold: 0, xp: { bergbau: 0, schuerfen: 0, schmelzen: 0, schmieden: 0, handeln: 0, schleifen: 0 }, inv: {}, keep: {}, truhe: {}, seen: {},
-      up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0 },
+      up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0, auftragsbuch: 0, truhe: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
-      trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
+      trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {}, run: [], lv: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
+      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
       equip: Object.fromEntries(EQ_SLOTS.map(x => [x[0], { t: -1, gems: [] }])),
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };
@@ -1394,7 +1658,7 @@ const G = (() => {
     const x = JSON.parse(txt);
     if (!x || !x.xp || !x.up) throw new Error('Kein gültiger Spielstand');
     const need = !x.mast;
-    S = merge(fresh(), x); if (need) initMast(); S.last = Date.now(); save(); bump();
+    S = merge(fresh(), x); if (need) initMast(); S.last = Date.now(); migrate(); save(); bump();
   }
   function reset() { S = fresh(); save(); bump(); }
 
@@ -1423,20 +1687,23 @@ const G = (() => {
     return Math.floor(h / 24) + ' Tage ' + (h % 24) + ' Std';
   }
 
-  function init() {
-    load(); S.last = S.last || Date.now();
+  function init() { load(); S.last = S.last || Date.now(); migrate(); }
+  function migrate() {
     if (S.amDaily === undefined) S.amDaily = !!researched('auftragsmeister');
     S.slots.forEach((sl, i) => { if (i > 0 && !sl.einsatz) sl.einsatz = sl.managed ? 'alles' : 'frei'; });
+    if (S.research.cur) { S.research.run.push(S.research.cur); S.research.cur = null; }   // alte Forschung übernehmen
+    if (S.slotGrant === undefined) S.slotGrant = Math.max(0, S.goals.filter(g => isOrder(g)).length - 2);   // Übergang auf zwei Listen
     S.slots.forEach((sl, i) => { if (i > 0 && !sl.hx) sl.hx = { abbau: 0, schmelzen: 0, schmieden: 0 }; });
     checkOrders();
   }
 
   return {
+    HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, startPurchase, orderShop, shopReady, shopEntry, chain, truheCap, truheUsed, qResume, addGoal, actOf, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, startPurchase, orderShop, shopReady, shopEntry, chain, orderSlots, isOrder, orderCount, stockCount, stockOf, walkTimeTo: walkTime, truheCap, truheUsed, qResume, addGoal, actOf, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();
