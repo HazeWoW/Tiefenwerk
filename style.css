@@ -286,3 +286,7 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 .ctab span { white-space: nowrap; }
 .btn.big { white-space: normal; }
 .mgrinfo { color: var(--muted); margin-bottom: 6px; padding: 6px 8px; background: #0004; border-radius: 8px; }
+
+/* 1.5.8 */
+.grab { width: 40px; height: 5px; border-radius: 3px; background: #6b5a44; margin: -6px auto 10px; }
+.sheet { touch-action: pan-y; will-change: transform; }

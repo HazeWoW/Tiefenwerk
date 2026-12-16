@@ -230,6 +230,7 @@
     });
     const fids = G.TREASURE.map(f => f.id).filter(id => s.truhe[id] || s.seen[id]);
     h += `<h2>Schatztruhe</h2><div class="card">`;
+    h += `<div class="truhewert"><div class="row"><span class="grow">Volumen <b data-k="tvol"></b></span></div><div class="bar small" style="margin-top:4px"><div class="fill" data-p="tvol"></div></div></div>`;
     if (fids.length) h += `<div class="truhewert"><div>Gesamtwert: <b class="goldtxt" data-k="tvalue"></b> Gold</div><div class="muted small">davon 💰 markiert: <span data-k="tmark"></span> Gold</div></div>`;
     if (!fids.length) h += `<div class="muted">Noch keine Funde. Beim Abbauen findest du ab und zu Edelsteine und Fossilien. Die Truhe hat unbegrenzt Platz.</div>`;
     else {
@@ -242,7 +243,7 @@
       const on = !!s.fsell[id];
       h += `<div class="item ${s.truhe[id] ? '' : 'zero'}">${dot({ kind: f.kind, c: f.c || '#d9c7a3' })}
         <div class="grow"><div>${esc(f.n)} <span class="goldtxt num">× <span data-k="truhe:${id}"></span></span></div>
-        <div class="muted small">${fmt(f.v * G.priceMult())} Gold pro Stück</div></div>
+        <div class="muted small">${fmt(f.v * G.priceMult())} Gold pro Stück · Platz ${f.sz}</div></div>
         <button class="lock ${on ? 'on' : ''}" data-a="fsell" data-id="${id}">${on ? '💰 mit' : '💰'}</button></div>`;
     });
     h += `</div>`;
@@ -571,6 +572,7 @@
       case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
       case 'pact': return actText(s.slots[0].act, true);
+      case 'tvol': return fmt(G.truheUsed()) + ' / ' + fmt(G.truheCap());
       case 'tvalue': case 'tmark': { let g = 0; for (const id in s.truhe) if (a === 'tvalue' || s.fsell[id]) g += G.FIND_BY[id].v * G.priceMult() * s.truhe[id]; return fmt(g); }
       case 'wk': { const w = s.weekly && s.weekly.list[+b]; return w ? fmt(w.got) + ' / ' + fmt(w.n) : ''; }
       case 'weektime': return G.fmtTime(G.weekLeft());
@@ -588,6 +590,7 @@
     switch (a) {
       case 'sack': return G.invCount() / G.capacity();
       case 'xp': return G.sk(b).pct;
+      case 'tvol': return G.truheUsed() / G.truheCap();
       case 'mast': return G.levelOf((s.mast && s.mast[b]) || 0).pct;
       case 'wk': { const w = s.weekly && s.weekly.list[+b]; return w ? w.got / w.n : 0; }
       case 'hx': { const [i, c] = b.split('|'); const sl = s.slots[+i]; return sl ? G.hLevel((sl.hx && sl.hx[c]) || 0).pct : 0; }
@@ -692,6 +695,8 @@
   G.hooks.weekly = (W, finds) => {
     banner('🏛️', 'Großauftrag erfüllt!', `+${fmt(W.gold * (1 + 0.05 * S().up.zunft))} Gold · ${finds.map(f => esc(f.n)).join(', ')}`);
   };
+  G.hooks.lost = f => toast(`🧰 Truhe voll – <b>${esc(f.n)}</b> verloren!`, 'find');
+  G.hooks.queueDone = () => toast('✓ Schichtplan erledigt – du ruhst dich aus');
   G.hooks.research = k => {
     const r = G.RESEARCH.find(x => x.key === k);
     banner('📜', `${esc(r.n)} erforscht!`, 'Neue Funktion freigeschaltet');
@@ -727,8 +732,43 @@
   };
 
   /* ---------- Modal ---------- */
-  function openModal(html) { $('#sheet').innerHTML = html; $('#modal').classList.remove('hidden'); $('#sheet').scrollTop = 0; }
-  function closeModal() { $('#modal').classList.add('hidden'); }
+  function openModal(html) {
+    const sh = $('#sheet');
+    sh.innerHTML = '<div class="grab"></div>' + html;
+    sh.style.transition = ''; sh.style.transform = '';
+    $('#modal').classList.remove('hidden'); $('#modal').style.background = '';
+    sh.scrollTop = 0;
+  }
+  function closeModal() { $('#modal').classList.add('hidden'); $('#sheet').style.transform = ''; }
+  // Fenster durch Herunterziehen schließen
+  (() => {
+    const sh = $('#sheet'), md = $('#modal');
+    let y0 = 0, t0 = 0, dy = 0, drag = false, fromGrab = false;
+    sh.addEventListener('touchstart', e => {
+      y0 = e.touches[0].clientY; t0 = Date.now(); dy = 0;
+      fromGrab = !!e.target.closest('.grab, .sheethead');
+      drag = fromGrab || sh.scrollTop <= 0;
+    }, { passive: true });
+    sh.addEventListener('touchmove', e => {
+      if (!drag) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy <= 0 || (!fromGrab && sh.scrollTop > 0)) { if (dy <= 0 && !fromGrab) drag = sh.scrollTop <= 0; sh.style.transform = ''; return; }
+      e.preventDefault();
+      sh.style.transition = 'none';
+      sh.style.transform = `translateY(${dy}px)`;
+      md.style.background = `rgba(0,0,0,${Math.max(0, 0.67 - dy / 600)})`;
+    }, { passive: false });
+    sh.addEventListener('touchend', () => {
+      if (!drag || dy <= 0) return;
+      const v = dy / Math.max(1, Date.now() - t0);
+      sh.style.transition = 'transform .22s ease-out';
+      if (dy > 110 || (v > 0.6 && dy > 40)) {
+        sh.style.transform = 'translateY(110%)';
+        setTimeout(() => { closeModal(); md.style.background = ''; sh.style.transition = ''; }, 220);
+      } else { sh.style.transform = ''; md.style.background = ''; }
+      drag = false; dy = 0;
+    });
+  })();
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 
   function pickModal(idx, forQueue) {
@@ -758,7 +798,7 @@
       return `<div class="opt ${on ? 'on' : ''} ${r ? 'locked' : ''}" data-a="${forQueue ? 'qpick' : 'assign'}" data-slot="${idx}" data-type="${type}" data-i="${i}">
         ${dot(it)}<div class="grow"><div>${esc(title)}</div><div class="muted small">${r ? '🔒 ' + esc(r) : esc(sub)}</div>${info ? `<div class="small poss">${info}</div>` : ''}${r ? '' : mastBar(type, i)}</div>${on ? '✓' : ''}</div>`;
     };
-    let h = `<div class="sheethead"><h2>${forQueue ? 'Neuer Eintrag' : idx === 0 ? 'Was machst du?' : esc(sl.name) + ' soll …'}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>`;
+    let h = `<div class="sheethead"><h2>${forQueue ? 'Neuer Eintrag' : idx === 0 ? 'Was machst du?' : esc(sl.name) + ' soll …'}</h2></div>`;
     h += `<h3 style="margin:10px 4px">⛏️ Bergbau</h3>`;
     for (let i = 0; i <= best + 2; i++) {
       const o = G.ore(i), it = G.item('o' + i);
@@ -801,7 +841,7 @@
   function masteryModal() {
     const s = S();
     const ids = Object.keys(s.mast || {}).filter(id => s.mast[id] > 0 || s.seen[id]);
-    let h = `<div class="sheethead"><h2>🏅 Meisterschaft</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+    let h = `<div class="sheethead"><h2>🏅 Meisterschaft</h2></div>
       <div class="muted small" style="margin:0 4px 8px">Jeder Gegenstand levelt für sich. Die Boni gelten nur für genau diesen Gegenstand. Meilensteine bei 10, 25, 50, 75, 100 und danach alle 25 Stufen.</div>`;
     if (!ids.length) h += `<div class="card muted">Noch keine Meisterschaft. Bau etwas ab oder stell etwas her.</div>`;
     [['ore', 'Erze'], ['bar', 'Barren'], ['ware', 'Waren'], ['cut', 'Geschliffene Steine']].forEach(([kind, title]) => {
@@ -826,7 +866,7 @@
   const EINSATZ = { frei: ['🧑', 'Frei – du teilst ihn selbst ein'], lager: ['📦', 'Lagerziele'], tag: ['👑', 'Tagesaufträge'], gross: ['🏛️', 'Großauftrag'], alles: ['🔄', 'Alles verwalten'] };
   function einsatzModal(i) {
     const s = S(), sl = s.slots[i], cur = sl.einsatz || 'frei';
-    let h = `<div class="sheethead"><h2>Einsatz: ${esc(sl.name)}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+    let h = `<div class="sheethead"><h2>Einsatz: ${esc(sl.name)}</h2></div>
       <div class="muted small" style="margin:0 4px 10px">Wofür der Lagerverwalter ihn einsetzt. Ist in seinem Bereich nichts zu tun, hilft er anderswo aus – zuerst in seiner stärksten Tätigkeit. Sein Fach gilt dabei weiter.</div>`;
     Object.entries(EINSATZ).forEach(([e, [ic, n]]) => {
       h += `<div class="opt ${cur === e ? 'on' : ''}" data-a="seteinsatz" data-i="${i}" data-e="${e}"><span style="font-size:20px">${ic}</span><div class="grow">${n}</div>${cur === e ? '✓' : ''}</div>`;
@@ -835,7 +875,7 @@
   }
   function fachModal(i) {
     const s = S(), sl = s.slots[i], cur = sl.fach || 'all';
-    let h = `<div class="sheethead"><h2>Fach: ${esc(sl.name)}</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+    let h = `<div class="sheethead"><h2>Fach: ${esc(sl.name)}</h2></div>
       <div class="muted small" style="margin:0 4px 10px">Der Lagerverwalter gibt ihm nur Aufträge aus seinem Fach. Hauer bauen sonst das beste Erz ab, Schmelzer/Schmiede/Schleifer warten auf Material. „Alles“ springt überall ein, kommt aber erst nach den Fachkräften dran.</div>`;
     Object.entries(FACH).forEach(([f, [ic, n]]) => {
       const L = f === 'all' ? '' : ' · Stufe ' + G.hLevel((sl.hx && sl.hx[f]) || 0).L;
@@ -859,6 +899,7 @@
     const s = S(), e = s.queue[k]; if (!e) return '';
     if (k < s.qIdx) return '✓ fertig';
     if (k > s.qIdx) return 'wartet';
+    if (s.qDone) return '✓ fertig';
     if (e.mode === 'n') return fmt(e.cnt) + ' / ' + fmt(e.n);
     if (e.mode === 't') return G.fmtTime(e.sec) + ' / ' + e.n + ' min';
     return 'läuft';
@@ -877,13 +918,13 @@
     h += `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
       ${s.queue.length < max ? `<button class="btn" data-a="qnew">+ Eintrag (${s.queue.length}/${max})</button>` : `<span class="muted small">Plan voll (${max}/${max}). Mehr Plätze beim Händler.</span>`}
       ${s.queue.length ? '<button class="btn ghost" data-a="qreset">↺ Von vorn</button>' : ''}</div>
-      <div class="muted small" style="margin-top:8px">Ist ein Eintrag fertig oder blockiert (z. B. Rucksack voll, Material leer), geht es mit dem nächsten weiter. Den letzten Eintrag machst du danach endlos weiter. Leerer Plan = du arbeitest wie gewohnt.</div></div>`;
+      <div class="muted small" style="margin-top:8px">Ist ein Eintrag fertig oder blockiert (z. B. Rucksack voll, Material leer), geht es mit dem nächsten weiter. Nach dem letzten Eintrag hörst du auf. Leerer Plan = du arbeitest wie gewohnt.</div></div>`;
     return h;
   }
   function qCondModal(type, i) {
     const it = G.item(G.P(type) + i);
     const e = { type, i };
-    openModal(`<div class="sheethead"><h2>Wie lange?</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+    openModal(`<div class="sheethead"><h2>Wie lange?</h2></div>
       <div class="row" style="margin:6px 4px 12px">${dot(it)}<b>${esc(entryName(e))}</b></div>
       <div class="seg">
         <button class="qmode on" data-a="qmode" data-mode="n">Anzahl</button>
@@ -922,14 +963,14 @@
     const s = S();
     const ids = Object.keys(s.seen).filter(id => 'obw'.includes(id[0]) && !s.goals.some(g => g.id === id))
       .sort((a, b) => ('obw'.indexOf(a[0]) - 'obw'.indexOf(b[0])) || (+a.slice(1) - +b.slice(1)));
-    let h = `<div class="sheethead"><h2>Neues Lagerziel</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>`;
+    let h = `<div class="sheethead"><h2>Neues Lagerziel</h2></div>`;
     if (!ids.length) h += `<div class="muted">Du kannst nur Dinge wählen, die du schon einmal hattest.</div>`;
     ids.forEach(id => { const it = G.item(id); h += `<div class="opt" data-a="gpick" data-id="${id}">${dot(it)}<div class="grow">${esc(it.name)}<div class="muted small">Im Rucksack: ${fmt(s.inv[id] || 0)}</div></div></div>`; });
     openModal(h);
   }
   function goalAmountModal(id) {
     const it = G.item(id);
-    openModal(`<div class="sheethead"><h2>Lagerziel</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+    openModal(`<div class="sheethead"><h2>Lagerziel</h2></div>
       <div class="row" style="margin:6px 4px 12px">${dot(it)}<b>${esc(it.name)}</b></div>
       <div class="muted small" style="margin:0 4px 10px">So viele sollen immer im Rucksack liegen.</div>
       <div class="minrow">
@@ -946,7 +987,7 @@
   const CH = { id: null, qty: 1, stock: true };
   function chainPickModal() {
     const s = S(), best = G.bestOre();
-    let h = `<div class="sheethead"><h2>🔗 Produktionsketten</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+    let h = `<div class="sheethead"><h2>🔗 Produktionsketten</h2></div>
       <div class="muted small" style="margin:0 4px 8px">Wähle, was du herstellen willst.</div>`;
     [['b', 'Barren'], ['w', 'Waren']].forEach(([k, t]) => {
       h += `<h3 style="margin:12px 4px 6px">${t}</h3>`;
@@ -1011,7 +1052,7 @@
   }
   function equipModal() {
     const s = S();
-    let h = `<div class="sheethead"><h2>🛡️ Ausrüstung</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+    let h = `<div class="sheethead"><h2>🛡️ Ausrüstung</h2></div>
       <div class="card"><b>Alle Boni zusammen</b><div class="muted small" style="margin-top:4px">${fxText(G.eqStats()) || 'Noch keine Ausrüstung. Schmiede dein erstes Teil aus Kupferbarren.'}</div></div>`;
     G.EQ_SLOTS.forEach(([slot, name, icon]) => {
       const e = s.equip[slot], t = e.t, nt = t + 1, rc = G.eqRecipe(slot, nt);
@@ -1053,7 +1094,7 @@
 
   function minModal(id) {
     const s = S(), it = G.item(id);
-    openModal(`<div class="sheethead"><h2>Mindestbestand</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+    openModal(`<div class="sheethead"><h2>Mindestbestand</h2></div>
       <div class="row" style="margin:6px 4px 12px">${dot(it)}<div class="grow"><b>${esc(it.name)}</b><div class="muted small">Im Rucksack: ${fmt(s.inv[id] || 0)}</div></div></div>
       <div class="muted small" style="margin:0 4px 10px">So viele bleiben immer im Rucksack. Verkauft wird nur, was darüber liegt. Schmelzen, Schmieden, Aufträge und Verbesserungen dürfen das Material trotzdem verbrauchen.</div>
       <div class="minrow">
@@ -1091,6 +1132,9 @@
     }
     if (r.gold > 0) h += `<div class="card"><div class="stat"><span>💰 Verkauft für</span><span class="goldtxt num">${fmt(r.gold)} Gold</span></div></div>`;
     const ms = Object.entries(r.mast || {});
+    const lost = Object.entries(r.lost || {});
+    if (lost.length) h += `<div class="card" style="border-color:#a8402c">🧰 Truhe war voll – verloren: ${lost.map(([id, n]) => n + '× ' + esc(G.FIND_BY[id].n)).join(', ')}</div>`;
+    if (r.qdone) h += `<div class="card">✓ Dein Schichtplan wurde erledigt.</div>`;
     if (r.research) { const rr = G.RESEARCH.find(x => x.key === r.research); h += `<div class="card">📜 Forschung abgeschlossen: <b>${esc(rr.n)}</b></div>`; }
     if (ms.length) {
       h += `<div class="card">`;
@@ -1181,7 +1225,7 @@
         const mode = document.querySelector('.qmode.on').dataset.mode;
         const n = Math.max(1, parseInt($('#qval').value, 10) || 1);
         s.queue.push({ type: d.type, i: +d.i, mode, n: mode === 'b' ? 0 : n, cnt: 0, sec: 0 });
-        if (s.queue.length === 1) G.qReset();
+        if (s.queue.length === 1) G.qReset(); else G.qResume();
         G.bump(); closeModal(); toast('📋 Eintrag hinzugefügt'); break;
       }
       case 'qup': case 'qdown': {

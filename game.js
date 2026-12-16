@@ -23,7 +23,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.5.7';
+  const VERSION = '1.5.8';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -106,12 +106,14 @@ const G = (() => {
     { id: 'f5', n: 'Urwurm-Fossil', lvl: 99, m: 3, v: 20000, kind: 'fossil' },
     { id: 'g9', n: 'Herz des Berges', lvl: 99, m: 10, v: 60000, kind: 'gem', c: '#ff3d6e' },
   ];
+  const FIND_SZ = { g0: 1, g1: 1, g2: 1, g3: 1, g4: 2, g5: 2, g6: 2, g7: 3, g8: 4, g9: 6, f0: 2, f1: 2, f2: 3, f3: 3, f4: 5, f5: 8 };
+  FINDS.forEach(f => f.sz = FIND_SZ[f.id] || 1);
   const FIND_BY = {}; FINDS.forEach(f => FIND_BY[f.id] = f);
   // Geschliffene Steine (aus Rohsteinen g0–g9)
   const CUTS = FINDS.filter(f => f.kind === 'gem').map(f => {
     const i = +f.id.slice(1);
     const neutr = f.n === 'Drachenauge' || f.n === 'Herz des Berges';
-    return { id: 'c' + i, n: (neutr ? 'Geschliffenes ' : 'Geschliffener ') + f.n, v: f.v * 2, kind: 'cut', c: f.c, lvl: f.lvl, m: f.m || 0, raw: f.id };
+    return { id: 'c' + i, n: (neutr ? 'Geschliffenes ' : 'Geschliffener ') + f.n, v: f.v * 2, kind: 'cut', c: f.c, lvl: f.lvl, m: f.m || 0, raw: f.id, sz: Math.max(1, f.sz - 1) };
   });
   CUTS.forEach(c => FIND_BY[c.id] = c);
   const TREASURE = FINDS.concat(CUTS);
@@ -193,7 +195,7 @@ const G = (() => {
   let S = null;
   let rev = 1;
   let REC = null;
-  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {} };
+  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {}, lost() {}, queueDone() {} };
 
   /* ---------- Hilfen ---------- */
   const set = k => (S && S.settings[k] != null && S.settings[k] !== '' ? +S.settings[k] : DEFAULTS[k]);
@@ -437,17 +439,24 @@ const G = (() => {
     const w = pool.map(f => { const x = 1 / Math.pow(f.v, ex); tot += x; return x; });
     let r = Math.random() * tot, f = pool[0];
     for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) { f = pool[i]; break; } }
-    if (!S.truhe[f.id]) { S.truhe[f.id] = 0; bump(); }
-    S.truhe[f.id]++;
     if (!S.seen[f.id]) { S.seen[f.id] = 0; bump(); }
     S.seen[f.id]++;
     S.stats.finds++;
+    if (truheUsed() + f.sz > truheCap()) {   // Truhe voll: Fund geht verloren (zählt aber fürs Sammelbuch)
+      S.stats.lost = (S.stats.lost || 0) + 1;
+      if (REC) REC.lost[f.id] = (REC.lost[f.id] || 0) + 1; else hooks.lost(f);
+      return Object.assign({ lost: true }, f);
+    }
+    if (!S.truhe[f.id]) { S.truhe[f.id] = 0; bump(); }
+    S.truhe[f.id]++;
     if (!REC) { const v = f.v * priceMult(); hooks.prod(v, S.fsell[f.id] ? v : 0); }
     if (!helper) addXp('schuerfen', f.v * 0.6); else if (shareIn()) addXp('schuerfen', f.v * 0.6 * shareIn());
     if (REC) REC.finds[f.id] = (REC.finds[f.id] || 0) + 1; else hooks.find(f);
     return f;
   }
 
+  const truheCap = () => Math.round(30 * Math.pow(1.2, S.up.truhe || 0));
+  function truheUsed() { let u = 0; for (const id in S.truhe) u += (FIND_BY[id] ? FIND_BY[id].sz : 1) * S.truhe[id]; return u; }
   function complete(sl, idx) {
     const a = sl.act;
     if (a.type === 'cut') {
@@ -495,6 +504,7 @@ const G = (() => {
   }
 
   function tickSlot(sl, idx, dt) {
+    if (!sl.act && idx === 0 && S.qDone && qActive()) { sl.block = 'Schichtplan erledigt'; return; }
     if (!sl.act) { sl.block = sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : 'Keine Aufgabe'; return; }
     const r = actReq(sl.act);
     if (r) { sl.block = r; return; }
@@ -604,7 +614,7 @@ const G = (() => {
   const qActive = () => researched('schichtplan') && S.queue.length > 0;
   function qCur() { if (S.qIdx >= S.queue.length) S.qIdx = Math.max(0, S.queue.length - 1); return S.queue[S.qIdx]; }
   function qSync() {
-    if (!qActive()) return;
+    if (!qActive() || S.qDone) return;
     const e = qCur(), sl = S.slots[0];
     if (!sl.act || sl.act.type !== e.type || sl.act.i !== e.i) { sl.act = { type: e.type, i: e.i }; sl.prog = 0; sl.block = ''; sl.follow = false; bump(); }
   }
@@ -612,9 +622,16 @@ const G = (() => {
     if (!qActive()) return;
     const e = qCur(), sl = S.slots[0];
     const done = (e.mode === 'n' && e.cnt >= e.n) || (e.mode === 't' && e.sec >= e.n * 60) || !!sl.block;
-    if (done && S.qIdx < S.queue.length - 1) { S.qIdx++; const nx = qCur(); nx.cnt = 0; nx.sec = 0; bump(); qSync(); }
+    if (!done || S.qDone) return;
+    if (S.qIdx < S.queue.length - 1) { S.qIdx++; const nx = qCur(); nx.cnt = 0; nx.sec = 0; bump(); qSync(); }
+    else {   // letzter Eintrag erreicht: Schichtplan endet
+      S.qDone = true; sl.act = null; sl.prog = 0; bump();
+      if (REC) REC.qdone = true; else hooks.queueDone();
+    }
   }
-  function qReset() { S.qIdx = 0; S.queue.forEach(e => { e.cnt = 0; e.sec = 0; }); bump(); qSync(); }
+  // neuer Eintrag nach einem fertigen Plan: direkt damit weitermachen
+  function qResume() { if (S.qDone) { S.qDone = false; S.qIdx = S.queue.length - 1; const c = qCur(); c.cnt = 0; c.sec = 0; bump(); qSync(); } }
+  function qReset() { S.qDone = false; S.qIdx = 0; S.queue.forEach(e => { e.cnt = 0; e.sec = 0; }); bump(); qSync(); }
   function tickResearch(dt) {
     const c = S.research.cur; if (!c) return;
     c.t += dt * set('tempo');
@@ -844,7 +861,7 @@ const G = (() => {
     tickAmTrip(dt);
     auftragsmeister(dt);
     if (S.trip) tickTrip(dt);
-    else if (qActive()) qCur().sec += dt;
+    else if (qActive() && !S.qDone) qCur().sec += dt;
     S.slots.forEach((sl, i) => { if (i === 0 && S.trip) return; tickSlot(sl, i, dt); });
     qCheck();
     const per = transPer();
@@ -858,7 +875,7 @@ const G = (() => {
   function allStuck() { return !S.trip && S.slots.every(sl => sl.block); }
 
   function simulate(sec) {
-    REC = { xp: {}, lv: {}, items: {}, finds: {}, mast: {}, gold: 0, sec, stuckAt: null, gold0: S.gold };
+    REC = { xp: {}, lv: {}, items: {}, finds: {}, mast: {}, lost: {}, gold: 0, sec, stuckAt: null, gold0: S.gold };
     let t = 0;
     while (t < sec) {
       const d = Math.min(1, sec - t);
@@ -1117,6 +1134,9 @@ const G = (() => {
       mats: st >= 2 ? [M('w0', 2 * Math.pow(1.55, st))] : [] });
     add({ sec: 'ausruestung', key: 'offline', title: 'Nachtschicht', cur: 'Offline-Grenze ' + fmtH(offlineCapH()), next: 'Stufe ' + (u.offline + 1),
       eff: 'Offline-Grenze +' + (nightH(u.offline + 1) - nightH(u.offline)) + ' Std', price: cost(nightP(u.offline + 1)), req: '', mats: [M('b0', 15 * Math.pow(2, u.offline))] });
+    { const t = u.truhe || 0, tw = t < 3 ? 'w0' : t < 6 ? 'w2' : t < 9 ? 'w4' : 'w6';
+      add({ sec: 'ausruestung', key: 'truhe', title: 'Schatztruhe', cur: 'Volumen ' + truheCap(), next: 'Stufe ' + (t + 1), eff: 'Volumen ' + Math.round(30 * Math.pow(1.2, t + 1)),
+        price: cost(500 * Math.pow(2.5, t)), req: '', mats: [M(tw, 3 + 2 * t)] }); }
     if (researched('schichtplan')) add({ sec: 'ausruestung', key: 'schichtplan', title: 'Schichtplan-Plätze', cur: qSlots() + ' Plätze', next: (qSlots() + 1) + ' Plätze',
       eff: 'ein Eintrag mehr im Schichtplan', price: cost(3000 * Math.pow(2.5, u.schichtplan - 1)), req: '', mats: [M('b1', 10 * Math.pow(1.5, u.schichtplan))] });
     // Werkstatt
@@ -1336,7 +1356,7 @@ const G = (() => {
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, chain, addGoal, actOf, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, chain, truheCap, truheUsed, qResume, addGoal, actOf, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();
