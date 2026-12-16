@@ -23,7 +23,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.5.4';
+  const VERSION = '1.5.6';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -159,7 +159,7 @@ const G = (() => {
     { key: 'lagerverwalter', n: 'Lagerverwalter', d: 'Dein Vorarbeiter verteilt verwaltete Gehilfen selbst auf Abbau, Schmelzen und Schmieden, bis deine Lagerziele erreicht sind.', dur: 7200, g: 25000, mats: [['w0', 20], ['b2', 20]], lvl: 25, needUp: 'vorarbeiter', needTxt: 'Vorarbeiter' },
     { key: 'zwergenlehre', n: 'Zwergenlehre', d: 'Gehilfen → du: Du bekommst einen Anteil der EP deiner Gehilfen für deine passende Fähigkeit. Startet bei 5 %, beim Händler verbesserbar.', dur: 14400, g: 60000, mats: [['w2', 15], ['b2', 30]], lvl: 30, needHelper: true },
     { key: 'lehrmeister', n: 'Lehrmeister', d: 'Du → Gehilfen: Jeder Gehilfe bekommt einen Anteil deiner EP für die passende Tätigkeit. Startet bei 5 %, beim Händler verbesserbar.', dur: 14400, g: 60000, mats: [['w1', 20], ['b2', 30]], lvl: 30, needHelper: true },
-    { key: 'auftragsmeister', n: 'Auftragsmeister', d: 'Hält Ware für die Tagesaufträge zurück, setzt verwaltete Gehilfen darauf an und gibt automatisch ab.', dur: 21600, g: 150000, mats: [['w2', 20], ['b4', 20]], lvl: 40, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
+    { key: 'auftragsmeister', n: 'Auftragsmeister', d: 'Logistik: Er gibt alle Auftragsziele aus der Lagerverwalter-Liste selbst beim König ab und setzt neue Aufträge auf Wunsch automatisch unten in die Liste.', dur: 21600, g: 150000, mats: [['w2', 20], ['b4', 20]], lvl: 40, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
   ];
   const HELPER_MAT = [['w0', 5], ['w1', 5], ['w2', 5], ['w4', 3], ['w5', 3], ['w6', 3]];
 
@@ -535,8 +535,6 @@ const G = (() => {
   function reserveOf(id) {
     let r = S.minKeep[id] || 0;
     if (researched('lagerverwalter')) S.goals.slice(0, goalSlots()).forEach(g => { if (g.id === id) r = Math.max(r, goalN(g)); });
-    if (researched('auftragsmeister') && S.orders) S.orders.list.forEach(o => { if (!o.done && o.id === id) r = Math.max(r, o.n); });
-    if (researched('auftragsmeister') && S.weekly && S.weekly.am && !S.weekly.done) S.weekly.list.forEach(w => { if (w.id === id && w.got < w.n) r = Math.max(r, w.n - w.got); });
     return r;
   }
   function free(id) {
@@ -640,35 +638,73 @@ const G = (() => {
   let mgrT = 0;
   const actOf = id => ({ type: id[0] === 'o' ? 'mine' : id[0] === 'b' ? 'smelt' : 'smith', i: +id.slice(1) });
   const canCraft = id => { if (id[0] === 'o') return true; const it = item(id); for (const x in it.inp) if ((S.inv[x] || 0) < it.inp[x]) return false; return true; };
+  // Produktionskette: Brutto-Bedarf und (mit Bestand) was noch hergestellt werden muss
+  function chain(id, qty, useStock) {
+    const gross = {}, make = {}, alloc = {};
+    const g = (x, q, d) => { if (q <= 0 || d > 12) return; gross[x] = (gross[x] || 0) + q; if (x[0] === 'o') return; const it = item(x); for (const y in it.inp) g(y, q * it.inp[y], d + 1); };
+    const m = (x, q, d) => {
+      if (q <= 0 || d > 12) return;
+      make[x] = (make[x] || 0) + q;
+      if (x[0] === 'o') return;
+      const it = item(x);
+      for (const y in it.inp) {
+        const req = q * it.inp[y];
+        const av = useStock ? Math.max(0, (S.inv[y] || 0) - (alloc[y] || 0)) : 0;
+        const use = Math.min(av, req);
+        alloc[y] = (alloc[y] || 0) + use;
+        m(y, req - use, d + 1);
+      }
+    };
+    g(id, qty, 0);
+    m(id, useStock ? Math.max(0, qty - (S.inv[id] || 0)) : qty, 0);
+    return { gross, make };
+  }
+  function addGoal(id, n) {
+    if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter';
+    if (S.goals.length >= goalSlots()) return 'Kein Lagerziel-Platz frei';
+    S.goals.push({ id, n }); bump(); return '';
+  }
+  // Auftragsmeister = Logistik: Aufträge in die Liste setzen und Auftragsziele selbst abgeben
+  let amT = 0;
+  function auftragsmeister(dt) {
+    if (!researched('auftragsmeister')) return;
+    amT += dt; if (amT < 1) return; amT = 0;
+    if (S.goals.some(g => g.src)) cleanGoals();
+    // neue Aufträge automatisch unten in die Liste (solange Plätze frei sind)
+    const addLink = (kind, k) => {
+      if (findLink(kind, k) >= 0 || S.goals.length >= goalSlots()) return;
+      const id = kind === 'order' ? S.orders.list[k].id : S.weekly.list[k].id;
+      const g = { id, n: 0, src: kind, ref: k };
+      if (kind === 'order') g.date = S.orders.date; else g.week = S.weekly.week;
+      if (goalAlive(g)) { S.goals.push(g); bump(); }
+    };
+    if (S.amDaily && S.orders) S.orders.list.forEach((o, k) => { if (!o.done) addLink('order', k); });
+    if (S.weekly && S.weekly.am && !S.weekly.done) S.weekly.list.forEach((w, k) => { if (w.got < w.n) addLink('week', k); });
+    // selbst zum König laufen (nur für Auftragsziele in der Liste)
+    if (S.amTrip) return;
+    const want = [];
+    S.goals.forEach(g => {
+      if (g.src === 'order' && g.date === S.orders.date && orderReady(S.orders.list[g.ref])) want.push(['order', g.ref]);
+      if (g.src === 'week' && S.weekly && g.week === S.weekly.week) {
+        const w = S.weekly.list[g.ref], n = weekLoadable(g.ref), rest = w.n - w.got - (w.pend || 0);
+        if (n > 0 && n >= Math.min(rest, 50)) want.push(['week', g.ref]);
+      }
+    });
+    if (want.length) {
+      const loads = packLoads(want);
+      if (loads.length) { S.amTrip = { t: 0, dur: Math.max(1, set('wegBasis')), loads, done: false }; bump(); }
+    }
+  }
   // Lagerverwalter: plant die ganze Kette nach Priorität (Aufträge > Woche > Lagerziel 1, 2, 3 …),
   // vergibt Aufträge an den passendsten Gehilfen und setzt niemanden mitten in der Arbeit um.
   function manager(dt) {
     if (!researched('lagerverwalter')) return;
     if (S.goals.some(g => g.src)) cleanGoals();
-    if (S.amTrip) return;   // Auftragsmeister ist beim König
     const managed = S.slots.filter((sl, i) => i > 0 && sl.managed);
     const urgent = managed.some(h => h.fin || h.block || !h.act);
     mgrT += dt; if (mgrT < 1 && !urgent) return; mgrT = 0;
-    const am = researched('auftragsmeister') && S.orders;
-    // Auftragsmeister: Fertiges einpacken und selbst zum König laufen
-    if (researched('auftragsmeister')) {
-      const want = [];
-      if (S.orders) S.orders.list.forEach((o, k) => { if (orderReady(o)) want.push(['order', k]); });
-      if (S.weekly && S.weekly.am && !S.weekly.done) S.weekly.list.forEach((w, k) => {
-        const n = weekLoadable(k), rest = w.n - w.got - (w.pend || 0);
-        if (n > 0 && (n >= Math.min(rest, 50))) want.push(['week', k]);
-      });
-      if (want.length) {
-        const loads = packLoads(want);
-        if (loads.length) { S.amTrip = { t: 0, dur: Math.max(1, set('wegBasis')), loads, done: false }; bump(); return; }
-      }
-    }
-    // 1. Bedarf in fester Reihenfolge
+    // 1. Bedarf: nur die eine Prioritätenliste (Lagerziele und Auftragsziele)
     const needs = [];
-    if (am) S.orders.list.forEach(o => { if (!o.done && (S.inv[o.id] || 0) < o.n) needs.push({ id: o.id, q: o.n - (S.inv[o.id] || 0) }); });
-    if (researched('auftragsmeister') && S.weekly && S.weekly.am && !S.weekly.done) {
-      S.weekly.list.forEach(w => { if (w.got < w.n) needs.push({ id: w.id, q: w.n - w.got - (w.pend || 0) - (S.inv[w.id] || 0) }); });
-    }
     const nf = Math.min(1, Math.max(0, set('nachfuell')));
     S.goals.slice(0, goalSlots()).forEach((g, gi) => {
       const have = S.inv[g.id] || 0;
@@ -773,6 +809,7 @@ const G = (() => {
     manager(dt);
     qSync();
     tickAmTrip(dt);
+    auftragsmeister(dt);
     if (S.trip) tickTrip(dt);
     else if (qActive()) qCur().sec += dt;
     S.slots.forEach((sl, i) => { if (i === 0 && S.trip) return; tickSlot(sl, i, dt); });
@@ -870,7 +907,8 @@ const G = (() => {
     const g = { id, n: 0, src: kind, ref: k };
     if (kind === 'order') g.date = S.orders.date; else g.week = S.weekly.week;
     if (!goalAlive(g)) return 'Auftrag ist schon erledigt';
-    S.goals.unshift(g); bump();
+    let pos = 0; S.goals.forEach((x, i) => { if (x.src) pos = i + 1; });   // unter das zuletzt hinzugefügte Auftragsziel
+    S.goals.splice(pos, 0, g); bump();
     return '';
   }
   function checkOrders() {
@@ -1254,6 +1292,7 @@ const G = (() => {
 
   function init() {
     load(); S.last = S.last || Date.now();
+    if (S.amDaily === undefined) S.amDaily = !!researched('auftragsmeister');
     S.slots.forEach((sl, i) => { if (i > 0 && !sl.hx) sl.hx = { abbau: 0, schmelzen: 0, schmieden: 0 }; });
     checkOrders();
   }
@@ -1263,7 +1302,7 @@ const G = (() => {
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, chain, addGoal, actOf, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();

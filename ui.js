@@ -179,11 +179,12 @@
       h += `<div class="muted small" style="margin-top:6px">Gehilfen leveln getrennt von dir: ⛏️ Abbau, 🔥 Schmelzen, ⚒️ Schmieden, 💍 Schleifen. Jede Stufe +1 % Tempo in dieser Tätigkeit, Ränge ab 10, 25, 50 und 100.</div>`;
       h += `</div>`;
     }
+    if (G.researched('lagerverwalter')) h += goalCard();
+    // Transport sitzt immer direkt über den Fähigkeiten – Neues kommt darüber
     const tr = G.trans(s.up.transport);
     if (tr) h += `<h2>🛒 Transport</h2><div class="card"><div class="row"><div class="grow"><b>${esc(tr.n)}</b> <span class="muted">· 1 Stück alle <span data-k="transper"></span></span></div><div class="muted small" data-k="trans"></div></div>
       <div class="track"><div class="cart" data-cart="1">🛒</div></div>
       <button class="btn tiny ${s.autoSell ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="autosell">Automatisch verkaufen: ${s.autoSell ? 'An' : 'Aus'}</button></div>`;
-    if (G.researched('lagerverwalter')) h += goalCard();
     h += `<h2>Fähigkeiten</h2><div class="card">`;
     G.SKILLS.forEach(sk => {
       h += `<div class="skill">
@@ -219,7 +220,7 @@
         const k = !!s.keep[id];
         const u = G.uses(id);
         h += `<div class="item ${s.inv[id] ? '' : 'zero'}">${dot(it)}
-          <div class="grow"><div>${esc(it.name)} <span class="goldtxt num">× <span data-k="inv:${id}"></span></span>${s.minKeep[id] ? ` <span class="muted small">(min. ${fmt(s.minKeep[id])})</span>` : ''}</div>
+          <div class="grow" ${it.kind !== 'ore' ? `data-a="chain" data-id="${id}"` : ''}><div>${esc(it.name)}${it.kind !== 'ore' ? ' <span class="muted small">🔗</span>' : ''} <span class="goldtxt num">× <span data-k="inv:${id}"></span></span>${s.minKeep[id] ? ` <span class="muted small">(min. ${fmt(s.minKeep[id])})</span>` : ''}</div>
           <div class="muted small">${fmt(G.sellPrice(id))} Gold pro Stück</div>
           ${u.length ? `<div class="uses small">Gebraucht für: ${esc(u.slice(0, 4).join(', '))}${u.length > 4 ? ' …' : ''}</div>` : ''}</div>
           <button class="lock minbtn ${s.minKeep[id] ? 'on' : ''}" data-a="min" data-id="${id}">min.${s.minKeep[id] ? ' ' + fmt(s.minKeep[id]) : ''}</button>
@@ -313,7 +314,7 @@
     const s = S(), W = s.weekly; if (!W) return '';
     const zf = 1 + 0.05 * s.up.zunft;
     let h = `<h2>🏛️ Großauftrag der Woche</h2><div class="card weekly ${W.done ? 'done' : ''}">
-      <div class="muted small">Große Mengen, in beliebig vielen Teillieferungen. Jede Lieferung ist ein Gang zum König. 🔒 gilt nur fürs Verkaufen – der Mindestbestand bleibt immer im Rucksack.</div>
+      <div class="muted small">Große Mengen, in beliebig vielen Teillieferungen. Jede Lieferung ist ein Gang zum König. Mit 📦 produziert der Lagerverwalter dafür. 🔒 gilt nur fürs Verkaufen – der Mindestbestand bleibt immer im Rucksack.</div>
       <div class="muted small" style="margin-top:4px">${W.done ? '✓ Erfüllt – neuer Großauftrag' : 'Läuft ab'} in <span data-k="weektime"></span></div>`;
     W.list.forEach((w, k) => {
       const it = G.item(w.id);
@@ -326,7 +327,7 @@
     });
     const xpTxt = Object.entries(W.xp).map(([sk, x]) => fmt(x * zf) + ' EP ' + skillName(sk)).join(' · ');
     h += `<div class="muted small" style="margin-top:8px">${W.done ? '🎁 Belohnung erhalten.' : `🎁 Belohnung: <span class="goldtxt">${fmt(W.gold * zf)} Gold</span> · ${xpTxt} · Wochentruhe mit 3 Funden (mind. 1 seltener)`}</div>`;
-    if (G.researched('auftragsmeister') && !W.done) h += `<button class="btn tiny ${W.am ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="wam">Auftragsmeister hilft: ${W.am ? 'An' : 'Aus'}</button>`;
+    if (G.researched('auftragsmeister') && !W.done) h += `<button class="btn tiny ${W.am ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="wam">Auftragsmeister übernimmt: ${W.am ? 'An' : 'Aus'}</button>`;
     h += `</div>`;
     return h;
   }
@@ -370,7 +371,8 @@
     let h = weeklyCard() + histCard();
     h += `<div class="card"><h3>👑 Aufträge des Zwergenkönigs</h3>
       <div class="muted">Jeden Tag drei neue Aufträge – einer davon immer aus älteren Sohlen. Wenn du alle drei erfüllst, gibt es eine Bonustruhe.</div>
-      <div class="muted small" style="margin-top:6px">Neue Aufträge in <span data-k="ordertime"></span></div></div>`;
+      <div class="muted small" style="margin-top:6px">Neue Aufträge in <span data-k="ordertime"></span></div>
+      ${G.researched('auftragsmeister') ? `<button class="btn tiny ${s.amDaily ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="amdaily">👑 Auftragsmeister übernimmt Tagesaufträge: ${s.amDaily ? 'An' : 'Aus'}</button>` : ''}</div>`;
     o.list.forEach((x, k) => {
       const it = G.item(x.id);
       h += `<div class="card order ${x.done ? 'done' : ''}">
@@ -420,7 +422,8 @@
       body += `</div></div>`;
     }
     const st = s.stats;
-    return `<div class="card"><h3>📖 Sammelbuch</h3><div class="muted">${found} von ${total} entdeckt</div>
+    return `<button class="btn big" style="margin-bottom:10px" data-a="chains">🔗 Produktionsketten</button>
+      <div class="card"><h3>📖 Sammelbuch</h3><div class="muted">${found} von ${total} entdeckt</div>
       <div class="bar" style="margin-top:8px"><div class="fill" style="width:${(found / total * 100).toFixed(1)}%"></div></div></div>
       ${body}
       <h2>Statistik</h2><div class="card">
@@ -563,7 +566,7 @@
       case 'give': return fmt(G.giveable(b));
       case 'wl': return fmt(G.weekLoadable(+b));
       case 'wp': { const w = s.weekly && s.weekly.list[+b]; return w && w.pend ? ' · 🚶 ' + fmt(w.pend) + ' unterwegs' : ''; }
-      case 'amtrip': { const t = s.amTrip; return t ? '🚶 Der Auftragsmeister ist beim König (noch ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) + ') – solange teilt er niemanden neu ein.' : ''; }
+      case 'amtrip': { const t = s.amTrip; return t ? '🚶 Der Auftragsmeister ist auf dem Weg zum König (noch ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) + ').' : ''; }
       case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? 'wartet auf Material' : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · Fach ' + FACH[sl.fach][1] : '') : ''; }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
       case 'pact': return actText(s.slots[0].act, true);
@@ -891,7 +894,7 @@
     const managed = s.slots.filter((sl, i) => i > 0 && sl.managed).length;
     let h = `<h2>📦 Lagerverwalter</h2><div class="card">
       <div class="muted small" data-k="amtrip" style="margin-bottom:4px;color:var(--gold)"></div>
-      <div class="muted small" style="margin-bottom:6px">Gehilfen mit 📋 (${managed} von ${s.slots.length - 1}) teilt er selbst ein – streng nach Reihenfolge: erst Ziel 1, dann 2 usw. Ein niedrigeres Ziel bekommt nur Gehilfen und Material, die das höhere gerade nicht braucht. Jeder Auftrag geht an den Gehilfen mit der höchsten Stufe darin. Was unter dem Ziel liegt, wird nicht verkauft.${G.researched('auftragsmeister') ? ' Auftragsmeister aktiv: Aufträge haben Vorrang und werden automatisch abgegeben.' : ''}</div>`;
+      <div class="muted small" style="margin-bottom:6px">Gehilfen mit 📋 (${managed} von ${s.slots.length - 1}) teilt er selbst ein – streng nach Reihenfolge: erst Ziel 1, dann 2 usw. Ein niedrigeres Ziel bekommt nur Gehilfen und Material, die das höhere gerade nicht braucht. Jeder Auftrag geht an den Gehilfen mit der höchsten Stufe darin. Was unter dem Ziel liegt, wird nicht verkauft.${G.researched('auftragsmeister') ? ' 👑 Der Auftragsmeister gibt alle Auftragsziele selbst beim König ab.' : ' Auftragsziele (👑/🏛️) gibst du selbst ab.'}</div>`;
     s.goals.forEach((g, k) => {
       const it = G.item(g.id), off = k >= max;
       h += `<div class="item" style="display:block;${off ? 'opacity:.45' : ''}">
@@ -925,6 +928,62 @@
         <button class="btn" data-a="minstep" data-step="10">+10</button>
       </div>
       <button class="btn gold big" style="margin-top:14px" data-a="gadd" data-id="${id}">Speichern</button>`);
+  }
+
+  /* ---------- Produktionsketten ---------- */
+  const CH = { id: null, qty: 1, stock: true };
+  function chainPickModal() {
+    const s = S(), best = G.bestOre();
+    let h = `<div class="sheethead"><h2>🔗 Produktionsketten</h2><button class="btn ghost tiny" data-a="close">Schließen</button></div>
+      <div class="muted small" style="margin:0 4px 8px">Wähle, was du herstellen willst.</div>`;
+    [['b', 'Barren'], ['w', 'Waren']].forEach(([k, t]) => {
+      h += `<h3 style="margin:12px 4px 6px">${t}</h3>`;
+      for (let i = 0; i <= best + 1; i++) {
+        if (G.ore(i).noBar) continue;
+        const it = G.item(k + i), r = G.actReq(G.actOf(k + i));
+        h += `<div class="opt ${r ? 'locked' : ''}" data-a="chain" data-id="${k + i}">${dot(it)}<div class="grow">${esc(it.name)}${r ? `<div class="muted small">🔒 ${esc(r)}</div>` : ''}</div>›</div>`;
+      }
+    });
+    openModal(h);
+  }
+  function chainTree(id, mult, depth) {
+    const it = G.item(id), r = id[0] === 'o' ? G.actReq({ type: 'mine', i: +id.slice(1) }) : G.actReq(G.actOf(id));
+    let h = `<div class="tnode" style="padding-left:${depth * 16}px">${depth ? '<span class="tl">└</span>' : ''}${dot(it)}<span>${depth ? fmt(mult) + '× ' : ''}${esc(it.name)}</span>${r ? ' <span class="bad small">🔒</span>' : ''}</div>`;
+    if (it.inp) for (const x in it.inp) h += chainTree(x, it.inp[x], depth + 1);
+    return h;
+  }
+  const shortT = t => t < 60 ? Math.round(t) + ' s' : t < 3600 ? Math.round(t / 60) + ' min' : (t / 3600).toFixed(1).replace('.', ',') + ' Std';
+  function chainModal() {
+    const s = S(), id = CH.id, it = G.item(id);
+    const { gross, make } = G.chain(id, CH.qty, CH.stock);
+    let h = `<div class="sheethead"><h2>🔗 ${esc(it.name)}</h2><button class="btn ghost tiny" data-a="chains">Liste</button></div>
+      <div class="card"><div class="muted small" style="margin-bottom:4px">Woraus es besteht (für 1 Stück):</div>${chainTree(id, 1, 0)}</div>
+      <div class="card"><div class="row"><b class="grow">Zielmenge</b></div>
+      <div class="minrow" style="margin-top:8px">
+        <button class="btn" data-a="chq" data-step="-10">−10</button><button class="btn" data-a="chq" data-step="-1">−1</button>
+        <input id="chqty" type="number" inputmode="numeric" min="1" value="${CH.qty}">
+        <button class="btn" data-a="chq" data-step="1">+1</button><button class="btn" data-a="chq" data-step="10">+10</button>
+      </div>
+      <button class="btn tiny ${CH.stock ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="chstock">Bestand anrechnen: ${CH.stock ? 'An' : 'Aus'}</button></div>`;
+    let totalT = 0;
+    const order = Object.keys(gross).sort((a, b) => ('wbo'.indexOf(a[0]) - 'wbo'.indexOf(b[0])) || (+b.slice(1) - +a.slice(1)));
+    h += `<div class="card"><div class="ctab ctab-h"><span>Zutat</span><span>Bedarf</span><span>hast</span><span>${CH.stock ? 'noch' : 'herstellen'}</span><span>Zeit</span></div>`;
+    [['w', 'Waren'], ['b', 'Barren'], ['o', 'Erze']].forEach(([k, t]) => {
+      const ids = order.filter(x => x[0] === k); if (!ids.length) return;
+      h += `<div class="muted small" style="margin:8px 0 2px">${t}</div>`;
+      ids.forEach(x => {
+        const xi = G.item(x), a = G.actOf(x), r = G.actReq(a);
+        const need = Math.ceil(make[x] || 0);
+        const per = r ? 0 : G.duration(a, 0) / (a.type === 'mine' ? 1 + G.doubleChance(x) : 1);
+        const t2 = need * per; totalT += t2;
+        h += `<div class="ctab"><span>${dot(xi)} ${esc(xi.name)}${r ? ' <span class="bad">🔒</span>' : ''}</span><span class="num">${fmt(gross[x])}</span><span class="num muted">${fmt(s.inv[x] || 0)}</span>
+          <span class="num ${need ? 'goldtxt' : 'good'}">${need ? fmt(need) : '✓'}</span><span class="num muted">${need && !r ? shortT(t2) : '–'}</span></div>`;
+      });
+    });
+    h += `<div class="stat" style="margin-top:8px"><span>Gesamtzeit allein (ca.)</span><b>${G.fmtTime(totalT)}</b></div>
+      <div class="muted small">Zeit mit deinem aktuellen Tempo, nacheinander gerechnet. Gehilfen arbeiten parallel und schaffen es schneller.</div></div>`;
+    if (G.researched('lagerverwalter')) h += `<button class="btn gold big" data-a="chgoal">📦 ${fmt(CH.qty)}× ${esc(it.name)} als Lagerziel übernehmen</button>`;
+    openModal(h);
   }
 
   /* ---------- Ausrüstung ---------- */
@@ -1084,12 +1143,18 @@
         G.bump(); break;
       }
       case 'mastery': masteryModal(); break;
+      case 'chains': chainPickModal(); break;
+      case 'chain': CH.id = d.id; CH.qty = CH.qty || 1; chainModal(); break;
+      case 'chq': CH.qty = Math.max(1, CH.qty + +d.step); chainModal(); break;
+      case 'chstock': CH.stock = !CH.stock; chainModal(); break;
+      case 'chgoal': { const r = G.addGoal(CH.id, CH.qty); toast(r ? esc(r) : '📦 Als Lagerziel übernommen'); break; }
       case 'equip': equipModal(); break;
       case 'eqcraft': { const r = G.eqCraft(d.slot); if (r) toast(esc(r)); else { toast('⚒️ ' + esc(G.eqName(d.slot, s.equip[d.slot].t)) + ' geschmiedet!', 'gold'); equipModal(); } break; }
       case 'eqsock': gemModal(d.slot, +d.s); break;
       case 'eqput': { const r = G.eqSocket(d.slot, +d.s, d.id); if (r) toast(esc(r)); else { toast('💍 Eingesetzt'); equipModal(); } break; }
       case 'wdeliver': { const r = G.startDelivery('week', +d.w); toast(r ? esc(r) : '🚶 Ware unterwegs zum König'); break; }
       case 'wam': s.weekly.am = !s.weekly.am; G.bump(); break;
+      case 'amdaily': s.amDaily = !s.amDaily; G.bump(); toast(s.amDaily ? '👑 Neue Tagesaufträge kommen automatisch in die Lagerliste' : '👑 Tagesaufträge wieder per Hand'); break;
       case 'qnew': pickModal(0, true); break;
       case 'qpick': { const r = G.actReq({ type: d.type, i: +d.i }); if (r) { toast('🔒 ' + esc(r)); return; } qCondModal(d.type, +d.i); break; }
       case 'qmode': {
@@ -1165,6 +1230,7 @@
     if (b) action(b);
   });
   document.addEventListener('change', e => {
+    if (e.target.id === 'chqty') { CH.qty = Math.max(1, parseInt(e.target.value, 10) || 1); chainModal(); return; }
     if (e.target.id !== 'file' || !e.target.files[0]) return;
     const fr = new FileReader();
     fr.onload = () => { try { G.importCode(fr.result); render(true); toast('Spielstand geladen'); } catch (err) { toast('⚠️ Ungültige Datei'); } };
