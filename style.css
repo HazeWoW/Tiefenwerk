@@ -269,3 +269,6 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 .sock { display: flex; align-items: center; gap: 6px; background: #0006; border: 1px dashed #6b5a44; border-radius: 10px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
 .sock.full { border-style: solid; border-color: var(--gold); color: var(--text); }
 .sock .dot { width: 14px; height: 14px; }
+
+/* 1.5.1 */
+.oneline, [data-k^="slotst:"] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -18,11 +18,12 @@ const DEFAULTS = {
   wegBasis: 20,      // Weg zum Händler und zurück auf der 1. Sohle (Sekunden)
   wegProSohle: 5,    // zusätzliche Sekunden pro tieferer Sohle
   meisterEP: 1,      // Faktor für Meisterschafts-EP
+  nachfuell: 0.75,   // Lagerverwalter produziert erst wieder, wenn ein Vorrat unter diesen Anteil des Ziels fällt
 };
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -505,6 +506,7 @@ const G = (() => {
       if (res) { sl.block = res; sl.prog = d; return; }
       sl.prog -= d;
       if (idx === 0 && qActive()) qCur().cnt++;
+      if (idx > 0) sl.fin = true;
     }
     sl.block = '';
   }
@@ -635,30 +637,83 @@ const G = (() => {
     return a;
   }
   let mgrT = 0;
+  const actOf = id => ({ type: id[0] === 'o' ? 'mine' : id[0] === 'b' ? 'smelt' : 'smith', i: +id.slice(1) });
+  const canCraft = id => { if (id[0] === 'o') return true; const it = item(id); for (const x in it.inp) if ((S.inv[x] || 0) < it.inp[x]) return false; return true; };
+  // Lagerverwalter: plant die ganze Kette, verteilt Gehilfen auf verschiedene Aufträge
+  // und setzt niemanden mitten in einem Arbeitsschritt um.
   function manager(dt) {
     if (!researched('lagerverwalter')) return;
-    mgrT += dt; if (mgrT < 1) return; mgrT = 0;
+    const managed = S.slots.filter((sl, i) => i > 0 && sl.managed);
+    const urgent = managed.some(h => h.fin || h.block || !h.act);
+    mgrT += dt; if (mgrT < 1 && !urgent) return; mgrT = 0;
     const am = researched('auftragsmeister') && S.orders;
     if (am) S.orders.list.forEach((o, k) => { if (!o.done && (S.inv[o.id] || 0) >= o.n) deliver(k); });
+    // 1. Bedarf sammeln (Aufträge > Wochenauftrag > Lagerziele)
     const needs = [];
-    if (am) S.orders.list.forEach(o => { if (!o.done && (S.inv[o.id] || 0) < o.n) needs.push(o.id); });
+    if (am) S.orders.list.forEach(o => { if (!o.done && (S.inv[o.id] || 0) < o.n) needs.push([o.id, o.n - (S.inv[o.id] || 0)]); });
     if (researched('auftragsmeister') && S.weekly && S.weekly.am && !S.weekly.done) {
       S.weekly.list.forEach((w, k) => { if (w.got < w.n) deliverWeekly(k); });
-      S.weekly.list.forEach(w => { if (w.got < w.n) needs.push(w.id); });
+      S.weekly.list.forEach(w => { if (w.got < w.n) needs.push([w.id, w.n - w.got - (S.inv[w.id] || 0)]); });
     }
-    S.goals.slice(0, goalSlots()).forEach(g => { if ((S.inv[g.id] || 0) < g.n) needs.push(g.id); });
-    const steps = [];
-    for (const id of needs) { const st = stepFor(id); if (st && !steps.some(x => x.type === st.type && x.i === st.i)) steps.push(st); }
-    let n = 0;
-    S.slots.forEach((sl, i) => {
-      if (i === 0 || !sl.managed) return;
-      const a = steps.length ? steps[n++ % steps.length] : (S.autoBest ? { type: 'mine', i: bestOre() } : null);
-      if (!a) return;
-      if (sl.act && sl.act.type === a.type && sl.act.i === a.i) return;
-      // nicht mitten in einer Arbeit wechseln, solange diese noch gebraucht wird
-      if (sl.act && !sl.block && sl.prog > 0.5 && steps.some(x => x.type === sl.act.type && x.i === sl.act.i)) return;
-      sl.act = { type: a.type, i: a.i }; sl.prog = 0; sl.block = ''; bump();
+    const nf = Math.min(1, Math.max(0, set('nachfuell')));
+    S.goals.slice(0, goalSlots()).forEach(g => {
+      const have = S.inv[g.id] || 0;
+      if (have >= g.n) g.on = false; else if (have < g.n * nf || g.on === undefined) g.on = have < g.n;
+      if (g.on) needs.push([g.id, g.n - have]);
     });
+    // 2. ganze Kette ausrechnen: wie viel muss von jedem Gegenstand noch hergestellt werden?
+    const D = {}, alloc = {};
+    const expand = (id, q, depth) => {
+      if (q <= 0 || depth > 10) return;
+      D[id] = (D[id] || 0) + q;
+      if (id[0] === 'o') return;
+      const it = item(id);
+      for (const x in it.inp) {
+        const req = q * it.inp[x];
+        const av = Math.max(0, (S.inv[x] || 0) - (alloc[x] || 0));
+        const use = Math.min(av, req);
+        alloc[x] = (alloc[x] || 0) + use;
+        expand(x, req - use, depth + 1);
+      }
+    };
+    needs.forEach(([id, q]) => expand(id, q, 0));
+    // 3. Aufträge: erst was sofort herstellbar ist (Kette nach unten), dann Abbau
+    const all = Object.keys(D).filter(id => D[id] > 0 && !actReq(actOf(id)));
+    const tasks = all.filter(id => id[0] !== 'o' && canCraft(id)).concat(all.filter(id => id[0] === 'o'));
+    const count = {};
+    const free = [];
+    const extra = [];
+    managed.forEach(h => {
+      const cid = h.act ? P(h.act.type) + h.act.i : null;
+      const locked = h.act && !h.fin && !h.block && h.prog > 0;   // mitten in der Arbeit: nicht anfassen
+      if (cid && D[cid] > 0 && tasks.includes(cid) && !h.block) {
+        if (!count[cid]) { count[cid] = 1; return; }
+        extra.push([h, cid, locked]); return;   // zweiter auf demselben Auftrag – später prüfen
+      }
+      if (locked) return;
+      free.push(h);
+    });
+    // Doppelt besetzt? Nur wenn kein Auftrag mehr frei ist und die Menge groß genug ist – sonst beim nächsten fertigen Stück umsetzen
+    extra.forEach(([h, cid, locked]) => {
+      const openTask = tasks.some(id => !count[id]);
+      if (locked || (!openTask && D[cid] / ((count[cid] || 0) + 1) >= 10)) { count[cid]++; return; }
+      free.push(h);
+    });
+    free.forEach(h => {
+      let pickId = tasks.find(id => !count[id]);
+      if (!pickId) {
+        // alle Aufträge besetzt: zweiter Gehilfe nur, wenn die Menge groß genug ist
+        let best = null, bv = 0;
+        tasks.forEach(id => { const per = D[id] / ((count[id] || 0) + 1); if (per >= 10 && per > bv) { bv = per; best = id; } });
+        pickId = best;
+      }
+      let a = pickId ? actOf(pickId) : (S.autoBest ? { type: 'mine', i: bestOre() } : null);
+      if (pickId) count[pickId] = (count[pickId] || 0) + 1;
+      if (!a) return;
+      if (h.act && h.act.type === a.type && h.act.i === a.i) return;
+      h.act = { type: a.type, i: a.i }; h.prog = 0; h.block = ''; bump();
+    });
+    managed.forEach(h => { h.fin = false; });
   }
 
   function tick(dt) {

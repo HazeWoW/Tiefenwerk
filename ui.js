@@ -153,7 +153,7 @@
       </div>
       <div class="card status">
         <div class="row">
-          <div class="grow"><div class="what">Du ${esc(actText(me.act, true))}</div>${G.qActive() ? `<div class="muted small">📋 Schichtplan · Eintrag ${s.qIdx + 1} von ${s.queue.length}</div>` : ''}</div>
+          <div class="grow"><div class="what">Du <span data-k="pact"></span></div>${G.qActive() ? `<div class="muted small">📋 Schichtplan · Eintrag ${s.qIdx + 1} von ${s.queue.length}</div>` : ''}</div>
           ${G.qActive() ? '' : '<button class="btn tiny" data-a="pick" data-i="0">Ändern</button>'}
         </div>
         <div class="bar work"><div class="fill" data-p="slot:0"></div></div>
@@ -169,7 +169,7 @@
         const lv = G.researched('lagerverwalter');
         const mg = lv && sl.managed;
         h += `<div class="item" style="display:block">
-          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="htitle">${esc(helperTitle(sl))}</span><div class="muted small">${esc(actText(sl.act))}</div>${mg ? '<div class="muted small">📋 vom Lagerverwalter eingeteilt</div>' : ''}</div>
+          <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="htitle">${esc(helperTitle(sl))}</span><div class="muted small oneline" data-k="hact:${i}"></div>${mg ? '<div class="muted small">📋 vom Lagerverwalter eingeteilt</div>' : ''}</div>
           ${lv ? `<button class="lock ${mg ? 'on' : ''}" data-a="managed" data-i="${i}">📋</button>` : ''}
           ${mg ? '' : `<button class="btn tiny" data-a="pick" data-i="${i}">Ändern</button>`}</div>
           <div class="bar small work" style="margin:6px 0 3px"><div class="fill" data-p="slot:${i}"></div></div>
@@ -443,6 +443,7 @@
     gehilfenEP: ['Gehilfen-EP-Faktor', 'Wie schnell Gehilfen ihre eigenen Stufen steigern. 2 = doppelt so schnell.'],
     wegBasis: ['Weg zum Händler (s)', 'Hin und zurück von der 1. Sohle, in Sekunden.'],
     wegProSohle: ['Weg pro Sohle (s)', 'Zusätzliche Sekunden für jede tiefere Sohle.'],
+    nachfuell: ['Nachfüllgrenze Lager', 'Der Lagerverwalter produziert erst wieder, wenn ein Vorrat unter diesen Anteil des Ziels fällt. 0,75 = 75 %.'],
     meisterEP: ['Meisterschafts-EP', 'Faktor für die EP der Meisterschaft pro Gegenstand.'],
   };
   function vVerwaltung() {
@@ -557,6 +558,8 @@
       case 'trans': { const p = G.transPer(); if (!p) return ''; if (!s.autoSell) return '⏸ Pausiert'; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
       case 'ordertime': return untilMidnight();
       case 'rate': return rateText(b);
+      case 'hact': { const sl = s.slots[+b]; return sl ? actText(sl.act) : ''; }
+      case 'pact': return actText(s.slots[0].act, true);
       case 'tvalue': case 'tmark': { let g = 0; for (const id in s.truhe) if (a === 'tvalue' || s.fsell[id]) g += G.FIND_BY[id].v * G.priceMult() * s.truhe[id]; return fmt(g); }
       case 'wk': { const w = s.weekly && s.weekly.list[+b]; return w ? fmt(w.got) + ' / ' + fmt(w.n) : ''; }
       case 'weektime': return G.fmtTime(G.weekLeft());
