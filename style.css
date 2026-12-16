@@ -272,3 +272,4 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 
 /* 1.5.1 */
 .oneline, [data-k^="slotst:"] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oldtag { white-space: nowrap; display: inline-block; }

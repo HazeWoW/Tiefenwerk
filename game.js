@@ -23,7 +23,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.5.3';
+  const VERSION = '1.5.4';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -534,7 +534,7 @@ const G = (() => {
   // Wie viele Stück dürfen verkauft werden? (🔒 = keins, sonst alles über dem Mindestbestand)
   function reserveOf(id) {
     let r = S.minKeep[id] || 0;
-    if (researched('lagerverwalter')) S.goals.slice(0, goalSlots()).forEach(g => { if (g.id === id) r = Math.max(r, g.n); });
+    if (researched('lagerverwalter')) S.goals.slice(0, goalSlots()).forEach(g => { if (g.id === id) r = Math.max(r, goalN(g)); });
     if (researched('auftragsmeister') && S.orders) S.orders.list.forEach(o => { if (!o.done && o.id === id) r = Math.max(r, o.n); });
     if (researched('auftragsmeister') && S.weekly && S.weekly.am && !S.weekly.done) S.weekly.list.forEach(w => { if (w.id === id && w.got < w.n) r = Math.max(r, w.n - w.got); });
     return r;
@@ -644,6 +644,7 @@ const G = (() => {
   // vergibt Aufträge an den passendsten Gehilfen und setzt niemanden mitten in der Arbeit um.
   function manager(dt) {
     if (!researched('lagerverwalter')) return;
+    if (S.goals.some(g => g.src)) cleanGoals();
     if (S.amTrip) return;   // Auftragsmeister ist beim König
     const managed = S.slots.filter((sl, i) => i > 0 && sl.managed);
     const urgent = managed.some(h => h.fin || h.block || !h.act);
@@ -671,8 +672,10 @@ const G = (() => {
     const nf = Math.min(1, Math.max(0, set('nachfuell')));
     S.goals.slice(0, goalSlots()).forEach((g, gi) => {
       const have = S.inv[g.id] || 0;
-      if (have >= g.n) g.on = false; else if (have < g.n * nf || g.on === undefined) g.on = have < g.n;
-      if (g.on) needs.push({ id: g.id, q: g.n - have, goal: gi });
+      const gn = goalN(g);
+      if (g.src) g.on = have < gn;   // Auftragsziel: ohne Nachfüllgrenze
+      else if (have >= gn) g.on = false; else if (have < gn * nf || g.on === undefined) g.on = have < gn;
+      if (g.on) needs.push({ id: g.id, q: gn - have, goal: gi });
     });
     // 2. Kette je Bedarf ausrechnen. Material, das ein höherer Bedarf braucht, ist für die niedrigeren gesperrt.
     const alloc = {};
@@ -749,7 +752,7 @@ const G = (() => {
     S.goals.forEach((g, gi) => {
       const nd = needs.find(x => x.goal === gi);
       if (gi >= goalSlots()) g.info = 'inaktiv';
-      else if (!nd) g.info = (S.inv[g.id] || 0) >= g.n ? '✓ voll' : 'ruht – über der Nachfüllgrenze';
+      else if (!nd) g.info = (S.inv[g.id] || 0) >= goalN(g) ? (g.src ? '✓ genug für den Auftrag' : '✓ voll') : 'ruht – über der Nachfüllgrenze';
       else {
         const n = managed.filter(h => h.act && nd.D[P(h.act.type) + h.act.i] > 0).length;
         g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : 'wartet – höheres Ziel hat Vorrang';
@@ -835,9 +838,45 @@ const G = (() => {
     });
     return { date, list, bonus: false };
   }
+  /* ---------- Auftragsziele: Lagerziele, die direkt an einem Auftrag hängen ---------- */
+  function goalN(g) {
+    if (g.src === 'order') {
+      const o = S.orders && S.orders.date === g.date && S.orders.list[g.ref];
+      return o && !o.done && !o.pend ? o.n : 0;
+    }
+    if (g.src === 'week') {
+      const w = S.weekly && S.weekly.week === g.week && !S.weekly.done && S.weekly.list[g.ref];
+      return w ? Math.max(0, w.n - w.got - (w.pend || 0)) : 0;
+    }
+    return g.n;
+  }
+  function goalAlive(g) {
+    if (g.src === 'order') { const o = S.orders && S.orders.date === g.date && S.orders.list[g.ref]; return !!(o && !o.done); }
+    if (g.src === 'week') { const w = S.weekly && S.weekly.week === g.week && !S.weekly.done && S.weekly.list[g.ref]; return !!(w && w.got < w.n); }
+    return true;
+  }
+  function cleanGoals() {
+    const before = S.goals.length;
+    S.goals = S.goals.filter(goalAlive);
+    if (S.goals.length !== before) bump();
+  }
+  const findLink = (kind, k) => S.goals.findIndex(g => g.src === kind && g.ref === k && (kind === 'order' ? g.date === S.orders.date : g.week === S.weekly.week));
+  function linkGoal(kind, k) {
+    if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter';
+    const i = findLink(kind, k);
+    if (i >= 0) { S.goals.splice(i, 1); bump(); return 'removed'; }
+    if (S.goals.length >= goalSlots()) return 'Kein Lagerziel-Platz frei';
+    const id = kind === 'order' ? S.orders.list[k].id : S.weekly.list[k].id;
+    const g = { id, n: 0, src: kind, ref: k };
+    if (kind === 'order') g.date = S.orders.date; else g.week = S.weekly.week;
+    if (!goalAlive(g)) return 'Auftrag ist schon erledigt';
+    S.goals.unshift(g); bump();
+    return '';
+  }
   function checkOrders() {
     const t = todayStr();
     if (!S.orders || S.orders.date !== t) { S.orders = genOrders(t); bump(); }
+    if (S.goals && S.goals.some(g => g.src)) cleanGoals();
     const wk = weekKey();
     if (!S.weekly || S.weekly.week !== wk) {
       const am = S.weekly ? S.weekly.am : false;
@@ -1224,7 +1263,7 @@ const G = (() => {
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, goalN, linkGoal, findLink, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();

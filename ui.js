@@ -321,7 +321,7 @@
       h += `<div class="item" style="display:block">
         <div class="row">${dot(it)}<div class="grow"><b>${fmt(w.n)}× ${esc(it.name)}</b>${old ? ' <span class="oldtag">Altbestand</span>' : ''}
           <div class="muted small">geliefert: <span class="num" data-k="wk:${k}"></span> · lieferbar: <span data-k="wl:${k}"></span><span data-k="wp:${k}"></span></div></div>
-          ${w.got >= w.n ? '<span class="check">✓</span>' : W.done ? '' : `<button class="btn gold tiny" data-a="wdeliver" data-w="${k}" data-wl="${k}">Liefern</button>`}</div>
+          ${w.got >= w.n ? '<span class="check">✓</span>' : W.done ? '' : `${G.researched('lagerverwalter') ? `<button class="lock ${G.findLink('week', k) >= 0 ? 'on' : ''}" data-a="glink" data-kind="week" data-r="${k}">📦</button> ` : ''}<button class="btn gold tiny" data-a="wdeliver" data-w="${k}" data-wl="${k}">Liefern</button>`}</div>
         <div class="bar small" style="margin-top:6px"><div class="fill" data-p="wk:${k}"></div></div></div>`;
     });
     const xpTxt = Object.entries(W.xp).map(([sk, x]) => fmt(x * zf) + ' EP ' + skillName(sk)).join(' · ');
@@ -381,6 +381,7 @@
         const kp = !!s.keep[x.id];
         if (x.pend) h += `<div class="muted" style="margin-top:8px">🚶 Ware ist unterwegs zum König …</div>`;
         else h += `<div class="row" style="margin-top:8px"><div class="grow muted">${s.minKeep[x.id] ? 'Über Mindestbestand' : 'Im Rucksack'}: <span class="num" data-k="give:${x.id}"></span> / ${x.n}</div>
+          ${G.researched('lagerverwalter') ? `<button class="lock ${G.findLink('order', k) >= 0 ? 'on' : ''}" data-a="glink" data-kind="order" data-r="${k}">📦</button>` : ''}
           <button class="lock ${kp ? 'on' : ''}" data-a="keep" data-id="${x.id}">${kp ? '🔒' : '🔓'}</button>
           <button class="btn gold" data-a="deliver" data-ord="${k}" data-give="${x.id}:${x.n}">Abgeben</button></div>`;
       }
@@ -572,7 +573,7 @@
       case 'hl': { const [i, c] = b.split('|'); const sl = s.slots[+i]; return sl ? String(G.hLevel((sl.hx && sl.hx[c]) || 0).L) : ''; }
       case 'research': { const c = s.research.cur; return c ? G.fmtTime((c.dur - c.t) / G.set('tempo')) : ''; }
       case 'q': return qProg(+b);
-      case 'goalt': { const g = s.goals[+b]; return g ? fmt(s.inv[g.id] || 0) + ' / ' + fmt(g.n) : ''; }
+      case 'goalt': { const g = s.goals[+b]; return g ? fmt(s.inv[g.id] || 0) + ' / ' + fmt(G.goalN(g)) : ''; }
       case 'buyable': { const n = buyCache[b] || 0; return n ? n + ' kaufbar' : ''; }
     }
     return '';
@@ -587,7 +588,7 @@
       case 'wk': { const w = s.weekly && s.weekly.list[+b]; return w ? w.got / w.n : 0; }
       case 'hx': { const [i, c] = b.split('|'); const sl = s.slots[+i]; return sl ? G.hLevel((sl.hx && sl.hx[c]) || 0).pct : 0; }
       case 'research': { const c = s.research.cur; return c ? c.t / c.dur : 0; }
-      case 'goal': { const g = s.goals[+b]; return g ? (s.inv[g.id] || 0) / g.n : 0; }
+      case 'goal': { const g = s.goals[+b]; const n = g ? G.goalN(g) : 0; return n ? (s.inv[g.id] || 0) / n : g ? 1 : 0; }
       case 'slot': {
         const sl = s.slots[+b];
         if (+b === 0 && s.trip) { const t = tripInfo(); return t.back ? 1 - t.p : t.p; }
@@ -894,7 +895,7 @@
     s.goals.forEach((g, k) => {
       const it = G.item(g.id), off = k >= max;
       h += `<div class="item" style="display:block;${off ? 'opacity:.45' : ''}">
-        <div class="row"><span class="qn">${k + 1}</span>${dot(it)}<div class="grow">${esc(it.name)}${off ? ' <span class="muted small">(inaktiv – zu wenig Lagerziele)</span>' : ''}
+        <div class="row"><span class="qn">${k + 1}</span>${dot(it)}<div class="grow">${esc(it.name)}${g.src === 'order' ? ' <span class="oldtag">👑 Tagesauftrag</span>' : g.src === 'week' ? ' <span class="oldtag">🏛️ Großauftrag</span>' : ''}${off ? ' <span class="muted small">(inaktiv – zu wenig Lagerziele)</span>' : ''}
           <div class="muted small oneline" data-k="ginfo:${k}"></div></div><span class="num muted small" data-k="goalt:${k}"></span>
         <button class="lock" data-a="gup" data-g="${k}">▲</button><button class="lock" data-a="gdown" data-g="${k}">▼</button><button class="lock" data-a="gdel" data-g="${k}">✕</button></div>
         <div class="bar small" style="margin-top:6px"><div class="fill" data-p="goal:${k}"></div></div></div>`;
@@ -1124,6 +1125,7 @@
       case 'qreset': G.qReset(); toast('↺ Schichtplan startet von vorn'); break;
       case 'managed': { const sl = s.slots[+d.i]; sl.managed = !sl.managed; G.bump(); break; }
       case 'gnew': goalPickModal(); break;
+      case 'glink': { const r = G.linkGoal(d.kind, +d.r); toast(r === 'removed' ? '📦 Vom Lagerverwalter entfernt' : r ? esc(r) : '📦 Lagerverwalter produziert dafür (ganz oben in der Liste)'); break; }
       case 'gpick': goalAmountModal(d.id); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); s.goals.push({ id: d.id, n }); G.bump(); closeModal(); break; }
       case 'gdel': s.goals.splice(+d.g, 1); G.bump(); break;
