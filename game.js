@@ -23,7 +23,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.5.1';
+  const VERSION = '1.5.3';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -495,7 +495,7 @@ const G = (() => {
   }
 
   function tickSlot(sl, idx, dt) {
-    if (!sl.act) { sl.block = 'Keine Aufgabe'; return; }
+    if (!sl.act) { sl.block = sl.wait && sl.managed ? 'wartet auf Material' : 'Keine Aufgabe'; return; }
     const r = actReq(sl.act);
     if (r) { sl.block = r; return; }
     const d = duration(sl.act, idx);
@@ -561,15 +561,16 @@ const G = (() => {
   function startTrip() {
     if (S.trip) return 'Du bist schon unterwegs';
     if (!hasSellable()) return 'Nichts zu verkaufen';
-    S.trip = { t: 0, dur: walkTime(), sold: false, gold: 0 }; bump();
+    S.trip = { t: 0, dur: walkTime(), sold: false, gold: 0, dest: 'haendler', loads: [] }; bump();
     return '';
   }
   function tickTrip(dt) {
     const tr = S.trip;
     tr.t += dt;
     if (!tr.sold && tr.t >= tr.dur / 2) {
-      tr.sold = true; tr.gold = sellAll();
-      if (!REC && tr.gold > 0) hooks.sold(tr.gold);
+      tr.sold = true;
+      if (tr.dest === 'koenig') dropLoads(tr.loads || []);
+      else { tr.gold = sellAll(); if (!REC && tr.gold > 0) hooks.sold(tr.gold); }
     }
     if (tr.t >= tr.dur) { S.trip = null; bump(); }
   }
@@ -639,81 +640,127 @@ const G = (() => {
   let mgrT = 0;
   const actOf = id => ({ type: id[0] === 'o' ? 'mine' : id[0] === 'b' ? 'smelt' : 'smith', i: +id.slice(1) });
   const canCraft = id => { if (id[0] === 'o') return true; const it = item(id); for (const x in it.inp) if ((S.inv[x] || 0) < it.inp[x]) return false; return true; };
-  // Lagerverwalter: plant die ganze Kette, verteilt Gehilfen auf verschiedene Aufträge
-  // und setzt niemanden mitten in einem Arbeitsschritt um.
+  // Lagerverwalter: plant die ganze Kette nach Priorität (Aufträge > Woche > Lagerziel 1, 2, 3 …),
+  // vergibt Aufträge an den passendsten Gehilfen und setzt niemanden mitten in der Arbeit um.
   function manager(dt) {
     if (!researched('lagerverwalter')) return;
+    if (S.amTrip) return;   // Auftragsmeister ist beim König
     const managed = S.slots.filter((sl, i) => i > 0 && sl.managed);
     const urgent = managed.some(h => h.fin || h.block || !h.act);
     mgrT += dt; if (mgrT < 1 && !urgent) return; mgrT = 0;
     const am = researched('auftragsmeister') && S.orders;
-    if (am) S.orders.list.forEach((o, k) => { if (!o.done && (S.inv[o.id] || 0) >= o.n) deliver(k); });
-    // 1. Bedarf sammeln (Aufträge > Wochenauftrag > Lagerziele)
+    // Auftragsmeister: Fertiges einpacken und selbst zum König laufen
+    if (researched('auftragsmeister')) {
+      const want = [];
+      if (S.orders) S.orders.list.forEach((o, k) => { if (orderReady(o)) want.push(['order', k]); });
+      if (S.weekly && S.weekly.am && !S.weekly.done) S.weekly.list.forEach((w, k) => {
+        const n = weekLoadable(k), rest = w.n - w.got - (w.pend || 0);
+        if (n > 0 && (n >= Math.min(rest, 50))) want.push(['week', k]);
+      });
+      if (want.length) {
+        const loads = packLoads(want);
+        if (loads.length) { S.amTrip = { t: 0, dur: Math.max(1, set('wegBasis')), loads, done: false }; bump(); return; }
+      }
+    }
+    // 1. Bedarf in fester Reihenfolge
     const needs = [];
-    if (am) S.orders.list.forEach(o => { if (!o.done && (S.inv[o.id] || 0) < o.n) needs.push([o.id, o.n - (S.inv[o.id] || 0)]); });
+    if (am) S.orders.list.forEach(o => { if (!o.done && (S.inv[o.id] || 0) < o.n) needs.push({ id: o.id, q: o.n - (S.inv[o.id] || 0) }); });
     if (researched('auftragsmeister') && S.weekly && S.weekly.am && !S.weekly.done) {
-      S.weekly.list.forEach((w, k) => { if (w.got < w.n) deliverWeekly(k); });
-      S.weekly.list.forEach(w => { if (w.got < w.n) needs.push([w.id, w.n - w.got - (S.inv[w.id] || 0)]); });
+      S.weekly.list.forEach(w => { if (w.got < w.n) needs.push({ id: w.id, q: w.n - w.got - (w.pend || 0) - (S.inv[w.id] || 0) }); });
     }
     const nf = Math.min(1, Math.max(0, set('nachfuell')));
-    S.goals.slice(0, goalSlots()).forEach(g => {
+    S.goals.slice(0, goalSlots()).forEach((g, gi) => {
       const have = S.inv[g.id] || 0;
       if (have >= g.n) g.on = false; else if (have < g.n * nf || g.on === undefined) g.on = have < g.n;
-      if (g.on) needs.push([g.id, g.n - have]);
+      if (g.on) needs.push({ id: g.id, q: g.n - have, goal: gi });
     });
-    // 2. ganze Kette ausrechnen: wie viel muss von jedem Gegenstand noch hergestellt werden?
-    const D = {}, alloc = {};
-    const expand = (id, q, depth) => {
-      if (q <= 0 || depth > 10) return;
-      D[id] = (D[id] || 0) + q;
-      if (id[0] === 'o') return;
-      const it = item(id);
-      for (const x in it.inp) {
-        const req = q * it.inp[x];
-        const av = Math.max(0, (S.inv[x] || 0) - (alloc[x] || 0));
-        const use = Math.min(av, req);
-        alloc[x] = (alloc[x] || 0) + use;
-        expand(x, req - use, depth + 1);
-      }
-    };
-    needs.forEach(([id, q]) => expand(id, q, 0));
-    // 3. Aufträge: erst was sofort herstellbar ist (Kette nach unten), dann Abbau
-    const all = Object.keys(D).filter(id => D[id] > 0 && !actReq(actOf(id)));
-    const tasks = all.filter(id => id[0] !== 'o' && canCraft(id)).concat(all.filter(id => id[0] === 'o'));
-    const count = {};
+    // 2. Kette je Bedarf ausrechnen. Material, das ein höherer Bedarf braucht, ist für die niedrigeren gesperrt.
+    const alloc = {};
+    needs.forEach(nd => {
+      const before = Object.assign({}, alloc);
+      const D = {}; let reason = '';
+      const expand = (id, q, depth) => {
+        if (q <= 0 || depth > 10) return;
+        const r = actReq(actOf(id)); if (r && !reason) reason = r;
+        D[id] = (D[id] || 0) + q;
+        if (id[0] === 'o') return;
+        const it = item(id);
+        for (const x in it.inp) {
+          const req = q * it.inp[x];
+          const av = Math.max(0, (S.inv[x] || 0) - (alloc[x] || 0));
+          const use = Math.min(av, req);
+          alloc[x] = (alloc[x] || 0) + use;
+          expand(x, req - use, depth + 1);
+        }
+      };
+      expand(nd.id, nd.q, 0);
+      const freeOk = id => { if (id[0] === 'o') return true; const it = item(id); for (const x in it.inp) if ((S.inv[x] || 0) - (before[x] || 0) < it.inp[x]) return false; return true; };
+      const all = Object.keys(D).filter(id => D[id] > 0 && !actReq(actOf(id)));
+      nd.D = D; nd.reason = reason;
+      nd.tasks = all.filter(id => id[0] !== 'o' && freeOk(id)).concat(all.filter(id => id[0] === 'o'));
+    });
+    // 3. Gehilfen zuteilen
+    const lvlIn = (h, cat) => hLevel((h.hx && h.hx[cat]) || 0).L;
+    const fits = (h, id) => !h.fach || h.fach === 'all' || h.fach === CAT[actOf(id).type];
+    const count = {}, owner = {};
     const free = [];
-    const extra = [];
     managed.forEach(h => {
-      const cid = h.act ? P(h.act.type) + h.act.i : null;
       const locked = h.act && !h.fin && !h.block && h.prog > 0;   // mitten in der Arbeit: nicht anfassen
-      if (cid && D[cid] > 0 && tasks.includes(cid) && !h.block) {
-        if (!count[cid]) { count[cid] = 1; return; }
-        extra.push([h, cid, locked]); return;   // zweiter auf demselben Auftrag – später prüfen
+      if (locked) { const cid = P(h.act.type) + h.act.i; count[cid] = (count[cid] || 0) + 1; return; }
+      free.push(h);
+    });
+    const take = (id) => {
+      const cat = CAT[actOf(id).type];
+      let best = null, bl = -1;
+      free.forEach(h => {
+        if (!fits(h, id)) return;
+        let L = lvlIn(h, cat);
+        if (h.act && P(h.act.type) + h.act.i === id) L += 0.5;   // bei Gleichstand: wer es schon macht
+        if (h.fach === CAT[actOf(id).type]) L += 0.25;            // Fachkraft vor Springer
+        if (L > bl) { bl = L; best = h; }
+      });
+      if (!best) return false;
+      free.splice(free.indexOf(best), 1);
+      count[id] = (count[id] || 0) + 1;
+      assignTo(best, actOf(id));
+      return true;
+    };
+    // erste Runde: jeder Auftrag einen Gehilfen, streng nach Priorität
+    needs.forEach(nd => nd.tasks.forEach(id => { if (!count[id] && free.length) take(id); }));
+    // zweite Runde: übrige Gehilfen verstärken große Aufträge (ab 10 Stück pro Kopf)
+    let guard = 0;
+    while (free.length && guard++ < 20) {
+      let done = false;
+      for (const nd of needs) {
+        for (const id of nd.tasks) {
+          if (nd.D[id] / ((count[id] || 0) + 1) >= 10 && free.some(h => fits(h, id)) && take(id)) { done = true; break; }
+        }
+        if (done) break;
       }
-      if (locked) return;
-      free.push(h);
-    });
-    // Doppelt besetzt? Nur wenn kein Auftrag mehr frei ist und die Menge groß genug ist – sonst beim nächsten fertigen Stück umsetzen
-    extra.forEach(([h, cid, locked]) => {
-      const openTask = tasks.some(id => !count[id]);
-      if (locked || (!openTask && D[cid] / ((count[cid] || 0) + 1) >= 10)) { count[cid]++; return; }
-      free.push(h);
-    });
+      if (!done) break;
+    }
+    // Rest: Hauer/Springer bauen das beste Erz ab, Fachkräfte warten auf Material
     free.forEach(h => {
-      let pickId = tasks.find(id => !count[id]);
-      if (!pickId) {
-        // alle Aufträge besetzt: zweiter Gehilfe nur, wenn die Menge groß genug ist
-        let best = null, bv = 0;
-        tasks.forEach(id => { const per = D[id] / ((count[id] || 0) + 1); if (per >= 10 && per > bv) { bv = per; best = id; } });
-        pickId = best;
+      if (!h.fach || h.fach === 'all' || h.fach === 'abbau') { if (S.autoBest) assignTo(h, { type: 'mine', i: bestOre() }); h.wait = false; }
+      else if (h.act) { h.act = null; h.prog = 0; h.wait = true; bump(); }
+      else h.wait = true;
+    });
+    // Status je Lagerziel für die Anzeige
+    S.goals.forEach((g, gi) => {
+      const nd = needs.find(x => x.goal === gi);
+      if (gi >= goalSlots()) g.info = 'inaktiv';
+      else if (!nd) g.info = (S.inv[g.id] || 0) >= g.n ? '✓ voll' : 'ruht – über der Nachfüllgrenze';
+      else {
+        const n = managed.filter(h => h.act && nd.D[P(h.act.type) + h.act.i] > 0).length;
+        g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : 'wartet – höheres Ziel hat Vorrang';
       }
-      let a = pickId ? actOf(pickId) : (S.autoBest ? { type: 'mine', i: bestOre() } : null);
-      if (pickId) count[pickId] = (count[pickId] || 0) + 1;
-      if (!a) return;
-      if (h.act && h.act.type === a.type && h.act.i === a.i) return;
-      h.act = { type: a.type, i: a.i }; h.prog = 0; h.block = ''; bump();
     });
     managed.forEach(h => { h.fin = false; });
+  }
+  function assignTo(h, a) {
+    h.wait = false;
+    if (h.act && h.act.type === a.type && h.act.i === a.i) return;
+    h.act = { type: a.type, i: a.i }; h.prog = 0; h.block = ''; bump();
   }
 
   function tick(dt) {
@@ -722,6 +769,7 @@ const G = (() => {
     tickResearch(dt);
     manager(dt);
     qSync();
+    tickAmTrip(dt);
     if (S.trip) tickTrip(dt);
     else if (qActive()) qCur().sec += dt;
     S.slots.forEach((sl, i) => { if (i === 0 && S.trip) return; tickSlot(sl, i, dt); });
@@ -839,14 +887,17 @@ const G = (() => {
     list.forEach(w => { const it = item(w.id); gold += it.v * w.n * 4; xp[it.skill] = (xp[it.skill] || 0) + it.xp * w.n * 0.8; });
     return { week, list, done: false, am: false, gold: Math.round(gold * set('preisFaktor')), xp };
   }
-  function deliverWeekly(k) {
+  // Abgeben: 🔒 gilt nur fürs Verkaufen, der Mindestbestand bleibt immer im Rucksack
+  const giveable = id => Math.max(0, (S.inv[id] || 0) - (S.minKeep[id] || 0));
+  function weekLoadable(k) {
     const W = S.weekly, w = W && W.list[k];
-    if (!w || W.done || w.got >= w.n) return 0;
-    const avail = S.keep[w.id] ? 0 : Math.max(0, (S.inv[w.id] || 0) - (S.minKeep[w.id] || 0));
-    const n = Math.min(avail, w.n - w.got);
-    if (n <= 0) return 0;
-    remItem(w.id, n); w.got += n; bump();
-    if (W.list.every(x => x.got >= x.n)) {
+    if (!w || W.done) return 0;
+    return Math.min(giveable(w.id), w.n - w.got - (w.pend || 0));
+  }
+  function finishWeekly(k, n) {
+    const W = S.weekly, w = W.list[k];
+    w.got = Math.min(w.n, w.got + n); bump();
+    if (!W.done && W.list.every(x => x.got >= x.n)) {
       W.done = true; W.doneAt = Date.now();
       const zf = 1 + 0.05 * S.up.zunft;
       S.gold += W.gold * zf; S.stats.gold += W.gold * zf;
@@ -854,12 +905,10 @@ const G = (() => {
       const finds = [rollFind(true, false, true), rollFind(true), rollFind(true)].filter(Boolean);
       if (!REC) hooks.weekly(W, finds);
     }
-    return n;
   }
-  function deliver(k) {
+  const orderReady = o => o && !o.done && !o.pend && giveable(o.id) >= o.n;
+  function finishOrder(k) {
     const o = S.orders.list[k];
-    if (!o || o.done || (S.inv[o.id] || 0) < o.n) return false;
-    remItem(o.id, o.n);
     const zf = 1 + 0.05 * S.up.zunft;
     S.gold += o.gold * zf; S.stats.gold += o.gold * zf;
     addXp(o.skill, o.xp * zf);
@@ -874,6 +923,57 @@ const G = (() => {
     }
     if (!REC) hooks.order(o, extra);
     return true;
+  }
+  // Ware einpacken (für einen Gang zum König)
+  function packLoads(want) {
+    const loads = [];
+    want.forEach(([kind, k]) => {
+      if (kind === 'order') {
+        const o = S.orders.list[k];
+        if (!orderReady(o)) return;
+        remItem(o.id, o.n); o.pend = true;
+        loads.push({ kind, k, id: o.id, n: o.n, date: S.orders.date });
+      } else {
+        const n = weekLoadable(k); if (n <= 0) return;
+        const w = S.weekly.list[k];
+        remItem(w.id, n); w.pend = (w.pend || 0) + n;
+        loads.push({ kind, k, id: w.id, n, week: S.weekly.week });
+      }
+    });
+    if (loads.length) bump();
+    return loads;
+  }
+  function dropLoads(loads) {
+    loads.forEach(l => {
+      if (l.kind === 'order') {
+        const o = S.orders.list[l.k];
+        if (S.orders.date === l.date && o && !o.done) { o.pend = false; finishOrder(l.k); }
+        else addItem(l.id, l.n);   // Auftrag ist abgelaufen – Ware kommt zurück
+      } else {
+        const w = S.weekly && S.weekly.list[l.k];
+        if (S.weekly && S.weekly.week === l.week && w) { w.pend = Math.max(0, (w.pend || 0) - l.n); finishWeekly(l.k, l.n); }
+        else addItem(l.id, l.n);
+      }
+    });
+  }
+  // Du gehst selbst zum König
+  function startDelivery(kind, k) {
+    if (S.trip && (S.trip.dest !== 'koenig' || S.trip.t >= S.trip.dur / 2)) return 'Du bist schon unterwegs';
+    if (kind === 'order') { const o = S.orders.list[k]; if (!o || o.done) return 'Schon erledigt'; if (o.pend) return 'Ist schon unterwegs'; if (giveable(o.id) < o.n) return 'Nicht genug über dem Mindestbestand'; }
+    else if (weekLoadable(k) <= 0) return 'Nichts zum Liefern (Mindestbestand bleibt im Rucksack)';
+    const loads = packLoads([[kind, k]]);
+    if (!loads.length) return 'Nichts zum Abgeben';
+    if (S.trip) S.trip.loads.push(...loads);
+    else S.trip = { t: 0, dur: walkTime(), dest: 'koenig', loads, sold: false, gold: 0 };
+    bump();
+    return '';
+  }
+  // Auftragsmeister läuft selbst – in der Zeit teilt er niemanden ein
+  function tickAmTrip(dt) {
+    const tr = S.amTrip; if (!tr) return;
+    tr.t += dt * set('tempo');
+    if (!tr.done && tr.t >= tr.dur / 2) { tr.done = true; dropLoads(tr.loads); }
+    if (tr.t >= tr.dur) { S.amTrip = null; bump(); }
   }
 
   /* ---------- Kaufen ---------- */
@@ -1124,7 +1224,7 @@ const G = (() => {
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
     levelOf, sk, ore, item, layerName, bestOre, actReq, duration, assign, invCount, capacity, sellPrice, priceMult,
-    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, deliverWeekly, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, deliver, checkOrders, trans, pick, sack, lamp, offlineCapH,
+    sell, sellAll, sellFind, shopList, startTrip, walkTime, transPer, uses, free, mBonus, mlvl, nextMilestone, RESEARCH, researched, startDelivery, giveable, weekLoadable, TREASURE, CUTS, P, cutTime, cutXp, EQ_SLOTS, GEM_FX, eqName, eqBase, eqRecipe, eqStats, eqCraft, eqSocket, eqSockets, weekLeft, hLevel, hBonus, hRank, CAT, shareIn, shareOut, qSlots, goalSlots, qActive, qCur, qSync, qReset, reserveOf, SECTIONS, hasSellable, buy, checkOrders, trans, pick, sack, lamp, offlineCapH,
     doubleChance, findChance, bonus, fmtTime, reqText, todayStr,
   };
 })();
