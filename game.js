@@ -32,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.6';
+  const VERSION = '1.6.7';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [

@@ -265,18 +265,23 @@
     let h = `<div class="card"><h3>Händler & Werkstatt</h3>
       <div class="muted">Verbesserungen kosten Gold und oft Material aus früheren Sohlen. Kaufen ist ein Gang zum Händler – erst wenn die Ware dort ist, wirkt die Verbesserung.</div></div>`;
     const list = G.shopList();
+    const only = !!(s.ui && s.ui.onlyBuy);
+    const nBuy = list.filter(e => canBuy(e, s)).length;
+    h += `<button class="btn ${only ? 'gold' : 'ghost'} big" style="margin-bottom:10px" data-a="onlybuy">🛒 Nur kaufbare (${nBuy})${only ? ' · an' : ''}</button>`;
+    if (only && !nBuy) h += `<div class="card muted">Gerade ist nichts kaufbar – es fehlt Gold, Material oder eine Voraussetzung.</div>`;
     G.SECTIONS.forEach(([sec, title]) => {
-      const es = list.filter(e => e.sec === sec);
-      const open = !!(s.ui && s.ui.open[sec]);
-      h += `<h2 class="fold" data-a="fold" data-sec="${sec}"><span class="arrow">${open ? '▾' : '▸'}</span> ${title} <span class="buyable" data-k="buyable:${sec}"></span></h2>`;
+      const es = list.filter(e => e.sec === sec && (!only || canBuy(e, s)));
+      if (only && !es.length) return;
+      const open = only || !!(s.ui && s.ui.open[sec]);
+      h += `<h2 class="fold" ${only ? '' : `data-a="fold" data-sec="${sec}"`}><span class="arrow">${open ? '▾' : '▸'}</span> ${title} <span class="buyable" data-k="buyable:${sec}"></span></h2>`;
       if (!open) return;
       es.forEach(e => {
         if (e.maxed) {
-          h += `<div class="card shop ${e.small ? 'smallup' : ''}"><div class="row"><div class="grow"><h3>${esc(e.title)}</h3><div class="muted small">${esc(e.d || e.cur)}</div></div><span class="check">✓ ${e.small || e.research || e.big ? esc(e.cur) : 'Max.'}</span></div></div>`;
+          h += `<div class="card shop ${e.small ? 'smallup' : ''}"><h3>${esc(e.title)}</h3><div class="check small shopcur">✓ ${e.small || e.research || e.big ? esc(e.cur) : 'Max.'}</div><div class="muted small">${esc(e.d || e.cur)}</div></div>`;
           return;
         }
         if (e.research) {
-          h += `<div class="card shop"><div class="row"><div class="grow"><h3>${esc(e.title)}</h3></div><span class="muted small">${esc(e.cur)}</span></div>
+          h += `<div class="card shop"><h3>${esc(e.title)}</h3><div class="muted small shopcur">${esc(e.cur)}</div>
             <div class="eff muted small">${esc(e.d)}</div>`;
           if (e.running) h += `<div class="bar" style="margin:6px 0 4px"><div class="fill" data-p="research:${e.key.slice(4)}"></div></div><div class="muted small">📜 Forschung läuft · noch <span data-k="research:${e.key.slice(4)}"></span></div></div>`;
           else {
@@ -291,7 +296,7 @@
           return;
         }
         h += `<div class="card shop ${e.small ? 'smallup' : ''}">
-          <div class="row"><div class="grow"><h3>${esc(e.title)}</h3></div><span class="muted small">${esc(e.small ? e.cur : '')}</span></div>
+          <h3>${esc(e.title)}</h3>${e.small ? `<div class="muted small shopcur">${esc(e.cur)}</div>` : ''}
           ${e.small ? '' : `<div class="muted small">Jetzt: ${esc(e.cur)}</div>`}
           <div class="eff">${e.small ? esc(e.eff) : `Nächste Stufe: <b>${esc(e.next)}</b> <span class="muted">– ${esc(e.eff)}</span>`}</div>
           ${e.mats.length && !e.req ? `<div class="mats">${matHtml(e.mats)}</div>` : ''}
@@ -647,7 +652,9 @@
   }
   let buyCache = {};
   function canBuy(e, s) {
-    if (e.maxed || e.running || e.busy) return false;
+    if (e.maxed || e.running || e.busy || s.pendBuy[e.key]) return false;
+    if (e.siegel && (s.siegel || 0) < e.siegel) return false;
+    if (e.truhe && e.truhe.some(([id, n]) => (s.truhe[id] || 0) < n)) return false;
     const smithOk = e.smith && !e.smith.req && (s.inv[e.smith.id] || 0) >= e.smith.n;
     const buyOk = !e.req && s.gold >= e.price && e.mats.every(([id, n]) => (s.inv[id] || 0) >= n);
     return buyOk || smithOk;
@@ -1457,6 +1464,7 @@
       case 'gpick': if (GP_SELL) { const r = G.setSell(d.id); closeModal(); toastR(r, '💰 Wird jetzt laufend hergestellt und verkauft'); } else goalAmountModal(d.id); break;
       case 'sellset': goalPickModal(false, true); break;
       case 'selldel': G.setSell(null); break;
+      case 'onlybuy': s.ui = s.ui || { open: {} }; s.ui.onlyBuy = !s.ui.onlyBuy; window.scrollTo(0, 0); render(true); break;
       case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
       case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r === 'wait') { closeModal(); toast('⏳ Auf die Warteliste gesetzt'); } else if (r) toast(esc(r), 'warn'); else closeModal(); break; }
@@ -1528,10 +1536,16 @@
   if (!S().intro) { S().intro = true; introModal(); }
   else if (first && first.elapsed >= 60) reportModal(first);
 
+  let lastBuyChk = 0, lastBuySig = '';
   function loop() {
     const r = G.update();
     if (r && r.elapsed >= 60) reportModal(r);
     if (G.rev !== lastRev && tab !== 'verwaltung') render();
+    else if (tab === 'haendler' && S().ui && S().ui.onlyBuy && Date.now() - lastBuyChk > 1000) {   // Liste „Nur kaufbare“ aktuell halten
+      lastBuyChk = Date.now();
+      const sig = G.shopList().filter(e => canBuy(e, S())).map(e => e.key).join();
+      if (sig !== lastBuySig) { lastBuySig = sig; render(); }
+    }
     refresh(false);
     if (Date.now() - lastSave > 10000) { G.save(); lastSave = Date.now(); }
   }

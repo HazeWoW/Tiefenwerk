@@ -185,6 +185,8 @@ textarea { width: 100%; min-height: 80px; background: #0d0907; color: var(--text
 .lock.on.okbox { color: var(--gold); }
 .fullnote { color: #ff8a80; font-size: 12px; margin-left: 4px; }
 .voll { color: #ff8a80; font-weight: 600; }
+.shopcur { margin: 1px 0 4px; line-height: 1.35; }
+.card.shop h3 { margin: 0; }
 .resline { color: #b9a37c; font-size: 12px; margin-top: 2px; }
 .readyrow { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 0; }
 @keyframes tin { from { transform: translateY(-10px); opacity: 0; } }
