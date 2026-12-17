@@ -32,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.10';
+  const VERSION = '1.6.11';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -1019,7 +1019,7 @@ const G = (() => {
       }
     }
     // selbst zum König laufen (nur für Auftragsziele in der Liste)
-    if (S.amTrip) return;
+    if (S.amTrip) { S.amInfo = ''; return; }
     const want = [];
     // fertige Aufträge (aus der Liste verschwunden, aber reserviert) ebenfalls abgeben
     S.goals.forEach(g => {
@@ -1031,9 +1031,28 @@ const G = (() => {
     });
     if (want.length) {
       const loads = packLoads(want);
-      if (loads.length) { S.amTrip = { t: 0, dur: walkTime('koenig', 'am'), loads, dest: 'koenig', done: false }; bump(); return; }
+      if (loads.length) { S.amTrip = { t: 0, dur: walkTime('koenig', 'am'), loads, dest: 'koenig', done: false }; bump(); S.amInfo = ''; return; }
     }
-    amLager();
+    if (amLager()) { S.amInfo = ''; return; }
+    // warum wartet er?
+    const fmt = n => Math.round(n).toLocaleString('de-DE');
+    let why = '';
+    for (const g of S.goals) {
+      if (g.src === 'order' && S.orders && g.date === S.orders.date) { const o = S.orders.list[g.ref]; if (o && !o.done && !o.pend) { why = 'Wartet – Tagesauftrag ' + item(o.id).name + ' noch nicht fertig (' + fmt(Math.min(stockOf(o.id), o.n)) + '/' + fmt(o.n) + ')'; break; } }
+      if (g.src === 'week' && S.weekly && g.week === S.weekly.week && !S.weekly.done) { const w = S.weekly.list[g.ref]; if (w && w.got < w.n) { why = 'Wartet – Großauftrag ' + item(w.id).name + ': sammelt für die nächste Lieferung (' + fmt(weekLoadable(g.ref)) + ' bereit)'; break; } }
+      if (g.src === 'shop' && g.auto) { why = 'Wartet – kauft ' + (g.title || 'etwas') + ', sobald Material und Gold da sind'; }
+    }
+    S.amInfo = why || 'Wartet – nichts zu tun';
+  }
+  // für die Anzeige: was trägt er, wohin
+  function amTripText(tr) {
+    const fmt = n => Math.round(n).toLocaleString('de-DE');
+    if (!tr) return '';
+    const L = (arr) => arr.slice(0, 3).map(x => fmt(x[1]) + '× ' + item(x[0]).name).join(', ') + (arr.length > 3 ? ' …' : '');
+    if (tr.dest === 'koenig') return (tr.done ? 'Kommt vom König zurück' : 'Bringt zum König: ' + L((tr.loads || []).map(x => [x.id, x.n])));
+    if (tr.dest === 'lager') { const st = tr.store || [], fe = tr.fetch || []; return (tr.done ? 'Kommt vom Lagerhaus zurück' : 'Zum Lagerhaus') + (st.length ? ' · einlagern: ' + L(st) : '') + (fe.length ? ' · holt: ' + L(fe) : ''); }
+    const t = (tr.buys || []).map(k => { const e = shopEntry(k); return e ? e.title : k; }).join(', ');
+    return (tr.done ? (tr.dest === 'halle' ? 'Kommt von der Zwergenhalle zurück' : 'Kommt vom Händler zurück') : (tr.dest === 'halle' ? 'Bringt Material zur Zwergenhalle' : 'Unterwegs zum Händler')) + (t && !tr.done ? ' · ' + t : '');
   }
   // Lagerverwalter: plant die ganze Kette nach Priorität der Liste, achtet auf den Platz im Rucksack,
   // teilt nach Einsatzbereich, Fach und Stufe ein und setzt niemanden mitten in der Arbeit um.
@@ -1897,7 +1916,7 @@ const G = (() => {
   }
 
   return {
-    setSell, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,

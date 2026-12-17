@@ -180,6 +180,7 @@
       h += `</div>`;
     }
     if (G.researched('lagerverwalter')) h += goalCard();
+    if (G.researched('auftragsmeister')) h += amCard();
     // Transport sitzt immer direkt über den Fähigkeiten – Neues kommt darüber
     const tr = G.trans(s.up.transport);
     if (tr) h += `<h2>🛒 Transport</h2><div class="card"><div class="row"><div class="grow"><b>${esc(tr.n)}</b> <span class="muted">· 1 Stück alle <span data-k="transper"></span></span></div><div class="muted small" data-k="trans"></div></div>
@@ -638,6 +639,9 @@
       case 'wl': return fmt(G.weekLoadable(+b));
       case 'wp': { const w = s.weekly && s.weekly.list[+b]; return w && w.pend ? ' · 🚶 ' + fmt(w.pend) + ' unterwegs' : ''; }
       case 'amtrip': { const t = s.amTrip; return t ? '🚶 Der Auftragsmeister ist unterwegs ' + DEST[t.dest || 'koenig'] + ' (noch ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) + ').' : ''; }
+      case 'amstat': { const t = s.amTrip; return t ? '🚶 ' + esc(G.amTripText(t)) : '🏠 ' + esc(s.amInfo || 'Wartet – nichts zu tun'); }
+      case 'amtime': { const t = s.amTrip; return t ? (t.done ? 'Rückweg' : 'Hinweg') + ' · noch ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) : ''; }
+      case 'amhead': { const t = s.amTrip; return t ? '👑🚶 ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) : ''; }
       case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · ' + fachText(sl) : '') : ''; }
       case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
@@ -676,6 +680,7 @@
       case 'research': { const c = s.research.run.find(x => x.key === b); return c ? c.t / c.dur : 0; }
       case 'build': { const c = s.build; return c ? c.t / c.dur : 0; }
       case 'lagervol': return G.lagerCap() ? G.lagerUsed() / G.lagerCap() : 0;
+      case 'amtrip': { const t = s.amTrip; return t ? t.t / t.dur : 0; }
       case 'tav': { const a = s.tav.active; return a ? a.cnt / a.n : 0; }
       case 'goal': { const g = s.goals[+b]; const n = g ? G.goalN(g) : 0; return n ? G.goalHave(g) / n : g ? 1 : 0; }
       case 'slot': {
@@ -1086,12 +1091,23 @@
       <button class="lock" data-a="gup" data-g="${k}">▲</button><button class="lock" data-a="gdown" data-g="${k}">▼</button><button class="lock" data-a="gdel" data-g="${k}">✕</button></div>
       <div class="bar small" style="margin-top:6px"><div class="fill" data-p="goal:${k}"></div></div></div>`;
   }
+  function amCard() {
+    const s = S();
+    return `<h2>👑 Auftragsmeister</h2><div class="card">
+      <div data-k="amstat"></div>
+      <div class="bar small" style="margin:6px 0"><div class="fill" data-p="amtrip"></div></div>
+      <div class="muted small" data-k="amtime"></div>
+      <div class="btns" style="margin-top:8px">
+        <button class="btn tiny ${s.amDaily ? 'gold' : 'ghost'}" data-a="amdaily">👑 Tagesaufträge: ${s.amDaily ? 'An' : 'Aus'}</button>
+        ${s.weekly && !s.weekly.done ? `<button class="btn tiny ${s.weekly.am ? 'gold' : 'ghost'}" data-a="wam">🏛️ Großauftrag: ${s.weekly.am ? 'An' : 'Aus'}</button>` : ''}
+        ${G.hallLv('lager') ? `<button class="btn tiny ${s.amStore ? 'gold' : 'ghost'}" data-a="amstore">📦 Überschuss einlagern: ${s.amStore ? 'An' : 'Aus'}</button>` : ''}
+      </div></div>`;
+  }
   function goalCard() {
     const s = S();
     const managed = s.slots.filter((sl, i) => i > 0 && sl.managed).length;
     const oMax = G.orderSlots(), sMax = G.goalSlots(), oN = G.orderCount(), sN = G.stockCount();
     let h = `<h2>📦 Lagerverwalter</h2><div class="card">
-      <div class="muted small" data-k="amtrip" style="margin-bottom:4px;color:var(--gold)"></div>
       <div class="small mgrinfo" data-k="mgrinfo"></div>
       <div class="muted small" style="margin-bottom:6px">Gehilfen mit Einsatzbereich (${managed} von ${s.slots.length - 1}) teilt er selbst ein: erst 📋 Aufträge, dann 💍 Schleifen, dann 📦 Lagervorrat, dann 💰 Herstellen &amp; verkaufen – jeweils von oben nach unten. Er baut im richtigen Verhältnis ab, nur so viel wie passt, und nimmt höheren Zielen nichts weg. Zutaten aktiver Ziele werden nicht verkauft.${G.researched('auftragsmeister') ? ' 👑 Der Auftragsmeister gibt fertige Aufträge selbst ab' + (G.hallLv('lager') ? ' und holt Benötigtes aus dem Lagerhaus.' : '.') : ' Fertige Aufträge gibst du selbst ab.'}</div>`;
     const wS = G.waitSlots(), wN = G.waitCount();
@@ -1100,7 +1116,7 @@
     s.goals.forEach((g, k) => { if (G.isOrder(g) && !g.ready && !g.wait) h += goalRow(g, k, ++n); });
     if (!n) h += `<div class="muted small">Keine offenen Aufträge.</div>`;
     s.goals.forEach((g, k) => { if (g.wait) h += goalRow(g, k, 0); });
-    const ready = s.goals.map((g, k) => [g, k]).filter(([g]) => G.isOrder(g) && g.ready);
+    const ready = s.goals.map((g, k) => [g, k]).filter(([g]) => G.isOrder(g) && g.ready && G.goalN(g) > 0);
     if (ready.length) {
       h += `<div class="muted small" style="margin-top:8px">✓ Fertig &amp; reserviert:</div>`;
       ready.forEach(([g, k]) => { const it = G.item(g.id); h += `<div class="readyrow">${dot(it)}<span class="grow">${fmt(G.goalN(g))}× ${esc(it.name)} <span class="muted">→ ${esc(G.goalLabel(g))}</span></span><button class="lock" data-a="gdel" data-g="${k}">✕</button></div>`; });
