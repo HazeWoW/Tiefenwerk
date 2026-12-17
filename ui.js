@@ -170,7 +170,7 @@
         const mg = lv && sl.managed;
         h += `<div class="item" style="display:block">
           <div class="row"><div class="grow">🧔 <b>${esc(sl.name)}</b> <span class="htitle">${esc(helperTitle(sl))}</span><div class="muted small oneline" data-k="hact:${i}"></div>${mg ? `<div class="muted small">${EINSATZ[sl.einsatz || 'alles'][0]} Einsatz: ${EINSATZ[sl.einsatz || 'alles'][1]}</div>` : ''}</div>
-          ${lv ? `<button class="lock" data-a="fach" data-i="${i}">${FACH[sl.fach || 'all'][0]}</button><button class="lock ${mg ? 'on' : ''}" data-a="einsatz" data-i="${i}">${EINSATZ[sl.einsatz || 'frei'][0]}</button>` : ''}
+          ${lv ? `<button class="lock" data-a="fach" data-i="${i}">${FACH[sl.fach || 'all'][0]}${G.fach2On(sl) ? FACH[sl.fach2][0] : ''}</button><button class="lock ${mg ? 'on' : ''}" data-a="einsatz" data-i="${i}">${EINSATZ[sl.einsatz || 'frei'][0]}</button>` : ''}
           ${mg ? '' : `<button class="btn tiny" data-a="pick" data-i="${i}">Ändern</button>`}</div>
           <div class="bar small work" style="margin:6px 0 3px"><div class="fill" data-p="slot:${i}"></div></div>
           <div class="muted small" data-k="slotst:${i}"></div>
@@ -603,7 +603,7 @@
       case 'wl': return fmt(G.weekLoadable(+b));
       case 'wp': { const w = s.weekly && s.weekly.list[+b]; return w && w.pend ? ' · 🚶 ' + fmt(w.pend) + ' unterwegs' : ''; }
       case 'amtrip': { const t = s.amTrip; return t ? '🚶 Der Auftragsmeister ist unterwegs ' + DEST[t.dest || 'koenig'] + ' (noch ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) + ').' : ''; }
-      case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · Fach ' + FACH[sl.fach][1] : '') : ''; }
+      case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · ' + fachText(sl) : '') : ''; }
       case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
       case 'cutinfo': return s.cutInfo || '';
@@ -961,7 +961,24 @@
       const L = f === 'all' ? '' : ' · Stufe ' + G.hLevel((sl.hx && sl.hx[f]) || 0).L;
       h += `<div class="opt ${cur === f ? 'on' : ''}" data-a="setfach" data-i="${i}" data-f="${f}"><span style="font-size:20px">${ic}</span><div class="grow">${n}<span class="muted small">${L}</span></div>${cur === f ? '✓' : ''}</div>`;
     });
+    if (G.researched('zweitfach') && cur !== 'all') {
+      const c2 = sl.fach2 || '';
+      h += `<h3 style="margin:14px 4px 4px">Zweitfach</h3><div class="muted small" style="margin:0 4px 8px">Gibt es in beiden Fächern Arbeit, nimmt er das Fach mit der höheren Stufe.</div>`;
+      h += `<div class="opt ${!c2 ? 'on' : ''}" data-a="setfach2" data-i="${i}" data-f=""><span style="font-size:20px">–</span><div class="grow">Kein Zweitfach</div>${!c2 ? '✓' : ''}</div>`;
+      Object.entries(FACH).forEach(([f, [ic, n]]) => {
+        if (f === 'all' || f === cur) return;
+        const L = ' · Stufe ' + G.hLevel((sl.hx && sl.hx[f]) || 0).L;
+        h += `<div class="opt ${c2 === f ? 'on' : ''}" data-a="setfach2" data-i="${i}" data-f="${f}"><span style="font-size:20px">${ic}</span><div class="grow">${n}<span class="muted small">${L}</span></div>${c2 === f ? '✓' : ''}</div>`;
+      });
+    }
     openModal(h);
+  }
+  function fachText(sl) {
+    if (!sl.fach || sl.fach === 'all') return 'Fach Alles';
+    const L = f => G.hLevel((sl.hx && sl.hx[f]) || 0).L;
+    if (!G.fach2On(sl)) return 'Fach ' + FACH[sl.fach][1];
+    const fs = [sl.fach, sl.fach2].sort((a, b) => L(b) - L(a));
+    return 'Fach ' + fs.map(f => FACH[f][0] + ' ' + FACH[f][1] + ' (' + L(f) + ')').join(' + ');
   }
   function helperTitle(sl) {
     let best = HCATS[0], bl = 0;
@@ -1479,7 +1496,10 @@
         [s.goals[k], s.goals[j]] = [s.goals[j], s.goals[k]]; G.bump(); break;
       }
       case 'fach': fachModal(+d.i); break;
-      case 'setfach': { const sl = s.slots[+d.i]; sl.fach = d.f; sl.fin = true; G.bump(); closeModal(); toast(`🧔 ${esc(sl.name)}: Fach ${FACH[d.f][1]}`); break; }
+      case 'setfach': { const sl = s.slots[+d.i]; sl.fach = d.f; if (d.f === 'all' || sl.fach2 === d.f) sl.fach2 = ''; sl.fin = true; G.bump();
+        if (G.researched('zweitfach') && d.f !== 'all') { fachModal(+d.i); toast(`🧔 ${esc(sl.name)}: Fach ${FACH[d.f][1]} – jetzt noch ein Zweitfach wählen?`); }
+        else { closeModal(); toast(`🧔 ${esc(sl.name)}: Fach ${FACH[d.f][1]}`); } break; }
+      case 'setfach2': { const sl = s.slots[+d.i]; sl.fach2 = d.f; sl.fin = true; G.bump(); closeModal(); toast(`🧔 ${esc(sl.name)}: ${fachText(sl)}`); break; }
       case 'fold': s.ui = s.ui || { open: {} }; s.ui.open[d.sec] = !s.ui.open[d.sec]; G.bump(); break;
       case 'buy': purchase(d.key, false); break;
       case 'smith': purchase(d.key, true); break;

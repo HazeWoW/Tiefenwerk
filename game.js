@@ -32,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.8';
+  const VERSION = '1.6.9';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -214,6 +214,7 @@ const G = (() => {
     { key: 'lehrmeister', n: 'Lehrmeister', d: 'Du → Gehilfen: Jeder Gehilfe bekommt einen Anteil deiner EP für die passende Tätigkeit. Startet bei 5 %, beim Händler verbesserbar.', dur: 14400, g: 60000, mats: [['w1', 20], ['b2', 30]], lvl: 30, needHelper: true },
     { key: 'endlosschicht', n: 'Endlosschicht', d: 'Der Schichtplan kann sich nach dem letzten Eintrag automatisch wiederholen (Schalter im Schichtplan).', dur: 43200, g: 250000, mats: [['w0', 100], ['w2', 80], ['w4', 40], ['w5', 25]], lvl: 50, needRes: 'schichtplan', needTxt: 'Forschung Schichtplan', nocap: true },
     { key: 'bestellbuch', n: 'Bestellbuch', d: 'Alles beim Händler und in der Ausrüstung bekommt einen 📦-Knopf: die nötigen Materialien kommen auf die Lagerliste (ein Platz pro Material).', dur: 7200, g: 40000, mats: [['w1', 20], ['b2', 30]], lvl: 30, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
+    { key: 'zweitfach', n: 'Zweitfach', d: 'Jeder Gehilfe kann ein zweites Fach bekommen. Er bevorzugt das Fach, in dem er die höhere Stufe hat.', dur: 14400, g: 120000, mats: [['w2', 30], ['b4', 20]], lvl: 45, needHelper: true },
     { key: 'wartebuch', n: 'Wartebuch', d: 'Ist die Auftragsliste voll, kommen neue Aufträge auf eine Warteliste (3 Plätze) und rücken von selbst nach.', dur: 10800, g: 150000, mats: [['w2', 40], ['b4', 30], ['w1', 20]], lvl: 40, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
     { key: 'zwergenhalle', n: 'Zwergenhalle', d: 'Schaltet die Zwergenhalle frei: Lagerhaus, Taverne, Bibliothek und Zunfthaus.', dur: 7200, g: 50000, mats: [['w2', 30], ['b4', 20]], lvl: 35 },
     { key: 'auftragsmeister', n: 'Auftragsmeister', d: 'Logistik: Er gibt alle Auftragsziele aus der Lagerverwalter-Liste selbst beim König ab und setzt neue Aufträge auf Wunsch automatisch unten in die Liste.', dur: 21600, g: 150000, mats: [['w2', 20], ['b4', 20]], lvl: 40, needRes: 'lagerverwalter', needTxt: 'Forschung Lagerverwalter' },
@@ -1142,7 +1143,7 @@ const G = (() => {
     });
     // 4. Gehilfen zuteilen
     const lvlIn = (h, cat) => hLevel((h.hx && h.hx[cat]) || 0).L;
-    const fits = (h, id) => !h.fach || h.fach === 'all' || h.fach === CAT[actOf(id).type];
+    const fits = (h, id) => hasFach(h, CAT[actOf(id).type]);
     const areaOk = (h, nd) => !h.einsatz || h.einsatz === 'alles' || h.einsatz === nd.area;
     const count = {}, free = [];
     managed.forEach(h => {
@@ -1158,7 +1159,8 @@ const G = (() => {
         if (!free.includes(h) || !fits(h, id)) return;
         let L = lvlIn(h, cat);
         if (h.act && P(h.act.type) + h.act.i === id) L += 0.5;
-        if (h.fach === cat) L += 0.25;
+        if (h.fach === cat || h.fach2 === cat) L += 0.25;
+        if (fach2On(h)) { const o = h.fach === cat ? h.fach2 : h.fach; if (lvlIn(h, o) > lvlIn(h, cat)) L -= 0.6; }   // lieber im stärkeren Fach
         if (L > bl) { bl = L; best = h; }
       });
       if (!best) return false;
@@ -1185,7 +1187,7 @@ const G = (() => {
     // c) nichts im eigenen Bereich: woanders aushelfen, nach eigenen stärksten Tätigkeiten
     free.slice().forEach(h => {
       if (!free.includes(h)) return;
-      const cats = ['abbau', 'schmelzen', 'schmieden', 'schleifen'].filter(c => !h.fach || h.fach === 'all' || h.fach === c).sort((a, b) => lvlIn(h, b) - lvlIn(h, a));
+      const cats = ['abbau', 'schmelzen', 'schmieden', 'schleifen'].filter(c => hasFach(h, c)).sort((a, b) => lvlIn(h, b) - lvlIn(h, a));
       for (const c of cats) {
         let found = null;
         for (const nd of list) { found = nd.tasks.find(id => CAT[actOf(id).type] === c && !count[id]); if (found) break; }
@@ -1201,7 +1203,7 @@ const G = (() => {
       const busy = {};
       managed.forEach(x => { if (!free.includes(x) && x.act && x.act.type === 'cut') { busy[x.act.i] = (busy[x.act.i] || 0) + 1; cutN++; } });
       free.slice().forEach(h => {
-        if (h.fach && h.fach !== 'all' && h.fach !== 'schleifen') return;
+        if (!hasFach(h, 'schleifen')) return;
         if (h.einsatz && h.einsatz !== 'alles' && h.einsatz !== 'lager') return;
         const g = FINDS.filter(f => f.kind === 'gem' && S.cutSel && S.cutSel[f.id] && (S.truhe[f.id] || 0) > (busy[+f.id.slice(1)] || 0) && !actReq({ type: 'cut', i: +f.id.slice(1) })).pop();
         if (!g) return;
@@ -1216,7 +1218,7 @@ const G = (() => {
     runPasses(needs.filter(nd => !isOrdNd(nd)));
     // d) Rest: nur wenn gar nichts zu tun ist, baut ein Hauer/Springer das beste Erz ab – sonst warten (Platz sparen)
     free.forEach(h => {
-      const canMine = !h.fach || h.fach === 'all' || h.fach === 'abbau';
+      const canMine = hasFach(h, 'abbau');
       if (!needs.length && canMine && S.autoBest && used < cap - buffer) { assignTo(h, { type: 'mine', i: bestOre() }); return; }
       h.waitWhy = needs.length ? (tight ? 'wartet – Rucksack fast voll' : 'wartet auf Material') : 'wartet – nichts zu tun';
       if (h.act) { h.act = null; h.prog = 0; bump(); }
@@ -1240,6 +1242,8 @@ const G = (() => {
     }
     managed.forEach(h => { h.fin = false; });
   }
+  const fach2On = h => !!(h.fach2 && h.fach && h.fach !== 'all' && researched('zweitfach'));
+  const hasFach = (h, c) => !h.fach || h.fach === 'all' || h.fach === c || (fach2On(h) && h.fach2 === c);
   function setSell(id) { if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter'; S.sellGoal = id ? { id } : null; bump(); return ''; }
   function assignTo(h, a) {
     h.wait = false;
@@ -1893,7 +1897,7 @@ const G = (() => {
   }
 
   return {
-    setSell, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
