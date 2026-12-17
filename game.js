@@ -20,6 +20,8 @@ const DEFAULTS = {
   wegHalle: 300,     // Gang zur Zwergenhalle (Bauplatz) und zurück
   wegLager: 120,     // Gang zum Lagerhaus und zurück
   wegProSohle: 30,
+  schleifZeit: 80,       // Schleifen: Sekunden für den ersten Stein (Quarz)
+  schleifAnstieg: 1.28,  // Schleifen: Faktor je höherem Stein
   schleifEPBedarf: 0.05, // Schleifen braucht nur diesen Anteil der EP (Rohsteine sind selten); Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP
   wochenStunden: 15, // Großauftrag: so viele Stunden Produktion (nach gemessener Leistung)
   tagMinMin: 20, tagMinMax: 30, // Tagesauftrag: Minuten Produktion
@@ -30,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.5';
+  const VERSION = '1.6.6';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -124,7 +126,7 @@ const G = (() => {
   });
   CUTS.forEach(c => FIND_BY[c.id] = c);
   const TREASURE = FINDS.concat(CUTS);
-  const cutTime = i => 8 * Math.pow(1.15, i);
+  const cutTime = i => set('schleifZeit') * Math.pow(set('schleifAnstieg'), i);
   const cutXp = i => Math.round(10 * Math.pow(1.35, i));
   const P = t => ({ mine: 'o', smelt: 'b', smith: 'w', cut: 'c' })[t];
 
@@ -133,7 +135,7 @@ const G = (() => {
     ['stiefel', 'Stiefel', '🥾', 8, { way: 0.06 }], ['handschuhe', 'Handschuhe', '🧤', 6, { mine: 0.03 }], ['guertel', 'Gürtel', '🎗️', 6, { craft: 0.03 }]];
   const EQ_ADJ = ['Kupfer', 'Eisen', 'Silber', 'Gold', 'Mithril', 'Adamant', 'Runen', 'Sternen'];
   const EQ_ORE = t => t < 8 ? [0, 2, 4, 5, 6, 7, 8, 9][t] : 10 + (t - 8);
-  const eqSockets = t => t < 0 ? 0 : t < 3 ? 1 : t < 6 ? 2 : 3;
+  const eqSockets = t => t < 0 ? 0 : (t < 3 ? 1 : t < 6 ? 2 : 3) + (advLv('runenschmiede') ? 1 : 0);
   const GEM_FX = { c0: { xp: 0.02 }, c1: { find: 0.05 }, c2: { price: 0.03 }, c3: { smelt: 0.04 }, c4: { mine: 0.04 }, c5: { mast: 0.06 }, c6: { dbl: 0.03 },
     c7: { xp: 0.03, mine: 0.03, craft: 0.03, price: 0.03 }, c8: { xp: 0.06, mine: 0.06, craft: 0.06 },
     c9: { xp: 0.1, mine: 0.1, craft: 0.1, price: 0.1, find: 0.1, mast: 0.1, dbl: 0.05 } };
@@ -149,9 +151,30 @@ const G = (() => {
     schatzkarte: l => 'seltene Funde ×' + Math.pow(33, 0.5 - Math.max(0.2, 0.5 - 0.02 * l)).toFixed(2).replace('.', ','),
     taschen: l => '+' + 2 * l + ' Plätze', grubenkarte: l => '+' + pc(l) + ' alle EP', ahnenrune: l => '+' + fmtH(0.25 * l) + ' Offline',
     blasebalg: l => '+' + pc(2 * l) + ' Schmelztempo', schaufel: l => pc(Math.min(90, 4 * l)) + ' keine Kohle', zange: l => '+' + pc(2 * l) + ' Schmiedetempo',
+    meissel: l => '+' + pc(l) + ' Fundchance', helmlampe: l => '+' + pc(l) + ' Tempo ab 4. Sohle', guertel: l => '+' + 3 * l + ' Volumen', flasche: l => '+' + pc(2 * l) + ' Offline-Tempo',
+    feuerzange: l => '+' + pc(2 * l) + ' Gehilfen-Schmelzen', werkbank: l => pc(l) + ' doppelte Ware', feilschen: l => '−' + pc(Math.min(50, l)) + ' Preise', marktschreier: l => '+' + pc(2 * l) + ' Fundpreise',
+    schleifrad: l => '+' + pc(3 * l) + ' Schleiftempo', lastgestell: l => '+' + pc(5 * l) + ' Rucksackplätze', glueck: l => 'Auftragsfunde ' + pc(10 * l) + ' wertvoller gewichtet',
+    ofen2: l => '+' + pc(10 * l) + ' Schmelztempo', quartier: l => '+' + pc(0.2 * l) + ' Tempo je Gehilfen-Stufe',
     schmiere: l => '+' + pc(3 * l) + ' Transport', waage: l => '+' + pc(l) + ' Preise', zunft: l => '+' + pc(5 * l) + ' Auftragsbelohnung', bier: l => '+' + pc(2 * l) + ' Gehilfen-Tempo',
   };
+  // teure (mehrstufig) und heftige (einmalig) Käufe
+  const BIG = [
+    { key: 'schleifrad', sec: 'werkzeug', n: 'Schleifrad', d: 'Schleifen +3 % Tempo pro Stufe', g: 40000, gm: 2.2, rq: ['schleifen', 20], mats: [['w2', 15], ['b4', 10]] },
+    { key: 'bohrer', sec: 'werkzeug', n: 'Mithril-Bohrer', d: 'Spitzhacke-Tempo ×1,5 (dauerhaft)', g: 1e6, max: 1, rq: ['bergbau', 90], mats: [['b6', 500], ['b7', 300]] },
+    { key: 'lastgestell', sec: 'ausruestung', n: 'Lastgestell', d: 'Rucksack +5 % Plätze pro Stufe', g: 60000, gm: 2.5, rq: ['bergbau', 40], mats: [['w2', 20], ['b4', 20]] },
+    { key: 'glueck', sec: 'ausruestung', n: 'Glücksbringer', d: 'Funde aus Aufträgen und Bonustruhen sind öfter wertvolle Stücke', g: 80000, gm: 2.5, rq: ['schuerfen', 40], mats: [['w4', 10], ['b5', 10]] },
+    { key: 'ahnenhelm', sec: 'ausruestung', n: 'Ahnenhelm-Relikt', d: 'Alle EP +15 % (dauerhaft). Kostet zusätzlich 1× Geschliffenes Herz des Berges aus der Truhe.', g: 750000, max: 1, total: 550, truhe: [['c9', 1]], mats: [['w8', 50], ['b8', 100]] },
+    { key: 'ofen2', sec: 'werkstatt', n: 'Zweiter Schmelzofen', d: 'Schmelzen +10 % Tempo pro Stufe', g: 60000, gm: 2.5, rq: ['schmelzen', 40], mats: [['b4', 30], ['w2', 20]] },
+    { key: 'tiegel', sec: 'werkstatt', n: 'Legierungstiegel', d: 'Waren brauchen 1 Bauteil weniger, wenn mehr als 1 nötig ist (z. B. Kupfernieten)', g: 150000, max: 1, rq: ['schmieden', 50], mats: [['w5', 10], ['b5', 40]] },
+    { key: 'esse', sec: 'werkstatt', n: 'Zwergenesse', d: 'Schmelzen und Schmieden ×1,5 (dauerhaft)', g: 1e6, max: 1, rq: ['schmieden', 85], mats: [['w7', 100], ['w8', 50], ['b8', 100]] },
+    { key: 'transport2', sec: 'handel', n: 'Zweiter Transport', d: 'Ein zweites Gespann pendelt mit – doppelt so viel Transport', g: 200000, max: 1, needTrans: true, rq: ['handeln', 40], mats: [['w2', 40], ['b4', 30]] },
+    { key: 'quartier', sec: 'handel', n: 'Gehilfenquartier', d: 'Gehilfen +0,2 % Tempo pro eigener Stufe in der Tätigkeit, je Quartier-Stufe', g: 70000, gm: 2.5, needHelper: true, mats: [['w1', 30], ['b2', 40]] },
+    { key: 'kontor', sec: 'handel', n: 'Handelskontor', d: 'Verkaufspreise +25 % und Auftragsmeister 1,5× so schnell (dauerhaft). Kostet zusätzlich 50 Zunftsiegel.', g: 1e6, max: 1, hall: ['zunft', 3], siegel: 50, mats: [['w5', 50], ['w6', 30]] },
+  ];
+  const totalLvl = () => SKILLS.reduce((a, x) => { const L = sk(x.id); return a + L.lvl + L.m; }, 0);
   const TOT_ADV = {
+    steinkunde: l => '−' + pc(Math.min(70, 10 * l)) + ' Volumen Rohsteine', vorarbeiterbuch: l => '+' + l + ' Schichtplan-Plätze', schmelzkunst: l => pc(Math.min(45, 3 * l)) + ' doppelte Barren',
+    schleifmeisterei: l => '+' + pc(10 * l) + ' Schleiftempo · ' + pc(Math.min(30, 2 * l)) + ' Bonus-Stein', runenschmiede: l => l ? '+1 Sockel' : '–',
     handelswege: l => '+' + pc(10 * l) + ' Wegtempo', metallurgie: l => '+' + pc(10 * l) + ' keine Kohle', edelsteinkunde: l => '+' + pc(10 * l) + ' Fundchance',
     ausbilder: l => '+' + pc(10 * l) + ' Gehilfen-EP', tiefenkunde: l => '+' + pc(l) + ' Tempo pro Sohle', lagerkunde: l => '+' + pc(20 * l) + ' Lagerplatz',
   };
@@ -172,6 +195,14 @@ const G = (() => {
     { key: 'waage', sec: 'handel', n: 'Händlerwaage', d: 'Verkaufspreise +1 %', g: 300, mat: 'b0', mn: 5 },
     { key: 'zunft', sec: 'handel', n: 'Zunftabzeichen', d: 'Auftragsbelohnungen +5 %', g: 600, mat: 'w0', mn: 4 },
     { key: 'bier', sec: 'handel', n: 'Zwergenbier', d: 'Gehilfen +2 % Tempo', g: 400, mat: 'o1', mn: 15 },
+    { key: 'meissel', sec: 'werkzeug', n: 'Meißel', d: 'Fundchance +1 %', g: 300, mat: 'b1', mn: 4 },
+    { key: 'helmlampe', sec: 'werkzeug', n: 'Grubenhelm-Lampe', d: 'Abbau ab der 4. Sohle +1 % Tempo', g: 800, mat: 'b2', mn: 4 },
+    { key: 'guertel', sec: 'ausruestung', n: 'Gürteltasche', d: 'Schatztruhe +3 Volumen', g: 400, mat: 'w0', mn: 3 },
+    { key: 'flasche', sec: 'ausruestung', n: 'Feldflasche', d: 'Offline +2 % Tempo', g: 600, mat: 'b0', mn: 5 },
+    { key: 'feuerzange', sec: 'werkstatt', n: 'Feuerzange', d: 'Gehilfen schmelzen +2 % schneller', g: 400, mat: 'b1', mn: 4 },
+    { key: 'werkbank', sec: 'werkstatt', n: 'Werkbank', d: 'Schmieden: +1 % Chance auf doppelte Ware', g: 700, mat: 'w0', mn: 3 },
+    { key: 'feilschen', sec: 'handel', n: 'Feilschen', d: 'Preise beim Händler −1 % (bis −50 %)', g: 500, mat: 'o2', mn: 10 },
+    { key: 'marktschreier', sec: 'handel', n: 'Marktschreier', d: 'Funde +2 % Verkaufspreis', g: 500, mat: 'b0', mn: 5 },
   ];
   const SMALL_MAX = Infinity;
   const SECTIONS = [['forschung', '📜 Forschung'], ['werkzeug', '⛏️ Werkzeug'], ['ausruestung', '🎒 Ausrüstung'], ['werkstatt', '🔥 Werkstatt'], ['handel', '🛒 Handel & Helfer']];
@@ -194,6 +225,11 @@ const G = (() => {
     { key: 'edelsteinkunde', n: 'Edelsteinkunde', d: 'Fundchance +10 % pro Stufe', g: 120000, mats: [['w4', 10], ['b5', 10]], dur: 18000 },
     { key: 'ausbilder', n: 'Ausbilder', d: 'Gehilfen-EP +10 % pro Stufe', g: 120000, mats: [['w2', 30], ['w1', 20]], dur: 18000 },
     { key: 'tiefenkunde', n: 'Tiefenkunde', d: 'Abbau-Tempo +1 % pro Sohle Tiefe und Stufe', g: 150000, mats: [['b5', 15], ['w4', 10]], dur: 21600 },
+    { key: 'steinkunde', n: 'Steinkunde', d: 'Rohsteine brauchen 10 % weniger Platz in der Truhe pro Stufe (bis −70 %)', g: 15000, mats: [['b1', 30], ['o2', 60]], dur: 3600, free: true, rq: ['schuerfen', 20] },
+    { key: 'vorarbeiterbuch', n: 'Vorarbeiterbuch', d: 'Schichtplan +1 Platz pro Stufe', g: 20000, mats: [['w0', 20], ['b2', 20]], dur: 3600, free: true, needRes: 'schichtplan' },
+    { key: 'schmelzkunst', n: 'Schmelzkunst', d: '+3 % Chance pro Stufe auf einen zweiten Barren (bis 45 %)', g: 70000, mats: [['b4', 25], ['w2', 15]], dur: 10800, free: true, rq: ['schmelzen', 40] },
+    { key: 'schleifmeisterei', n: 'Schleifmeisterei', d: 'Schleifen +10 % Tempo und +2 % Chance auf einen Bonus-Stein pro Stufe', g: 70000, mats: [['w4', 10], ['b5', 15]], dur: 10800, free: true, rq: ['schleifen', 30] },
+    { key: 'runenschmiede', n: 'Runenschmiede', d: 'Alle Ausrüstungsteile bekommen einen zusätzlichen Sockel', g: 750000, mats: [['b0', 200], ['b2', 150], ['b4', 100], ['b5', 100], ['b6', 80], ['w5', 20]], dur: 172800, free: true, max: 1, rq: ['schmieden', 80] },
     { key: 'lagerkunde', n: 'Lagerkunde', d: 'Lagerhaus-Platz +20 % pro Stufe', g: 90000, mats: [['b2', 40], ['w2', 20]], dur: 14400 },
   ];
   /* ---------- Zwergenhalle: Gebäude ---------- */
@@ -337,7 +373,7 @@ const G = (() => {
     }
     _item[id] = r; return r;
   }
-  const priceMult = () => bonus('handeln') * set('preisFaktor') * (1 + 0.01 * S.up.waage) * (1 + eqStats().price);
+  const priceMult = () => bonus('handeln') * set('preisFaktor') * (1 + 0.01 * S.up.waage) * (1 + eqStats().price) * (S.up.kontor ? 1.25 : 1);
   const sellPrice = id => item(id).v * priceMult() * ('obw'.includes(id[0]) ? mBonus(id).price : 1);
   const invCount = () => { let n = 0; for (const k in S.inv) n += S.inv[k]; return n; };
   function addItem(id, n) {
@@ -349,7 +385,7 @@ const G = (() => {
   function remItem(id, n) { S.inv[id] -= n; if (S.inv[id] <= 0) { delete S.inv[id]; bump(); } }
 
   /* ---------- Werte der Verbesserungen ---------- */
-  const cost = p => Math.round(p * set('kostenFaktor'));
+  const cost = p => Math.round(p * set('kostenFaktor') * Math.max(0.5, 1 - 0.01 * ((S && S.up && S.up.feilschen) || 0)));
   function pick(t) {
     if (t < PICKS.length) { const p = PICKS[t]; return { n: p[0], lvl: p[1], m: 0, p: cost(p[2]), smith: p[3], mult: Math.pow(1.12, t) }; }
     const k = t - PICKS.length + 1;
@@ -373,7 +409,7 @@ const G = (() => {
   }
   const ofen = t => ({ n: 'Schmelzofen Stufe ' + (t + 1), mult: Math.pow(1.15, t), p: cost(400 * Math.pow(3.5, t - 1)), lvl: Math.min(99, 10 * t) });
   const amboss = t => ({ n: 'Amboss Stufe ' + (t + 1), mult: Math.pow(1.15, t), p: cost(500 * Math.pow(3.5, t - 1)), lvl: Math.min(99, 10 * t) });
-  const capacity = () => Math.floor((sack(S.up.rucksack).cap + 2 * S.up.taschen) * (1 + eqStats().cap));
+  const capacity = () => Math.floor((sack(S.up.rucksack).cap + 2 * S.up.taschen) * (1 + eqStats().cap) * (1 + 0.05 * (S.up.lastgestell || 0)));
   const offlineCapH = () => set('offlineBasisH') + nightH(S.up.offline) + 0.25 * S.up.ahnenrune;
 
   /* ---------- Tätigkeiten ---------- */
@@ -401,11 +437,13 @@ const G = (() => {
     const e = sl ? null : eqStats();
     const own = sl ? hBonus(sl, CAT[act.type]).speed : bonus(SKILL_OF[CAT[act.type]]) * mBonus(id).speed *
       (act.type === 'mine' ? 1 + e.mine : act.type === 'smelt' ? 1 + e.craft + e.smelt : act.type === 'smith' ? 1 + e.craft : 1);
-    const tempo = set('tempo') * (sl ? 1 + 0.02 * S.up.bier : 1) * own;
-    if (act.type === 'cut') return cutTime(act.i) / tempo;
-    if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (1 + 0.01 * S.up.schleifstein) * (1 + 0.01 * advLv('tiefenkunde') * act.i) * tempo);
-    if (act.type === 'smelt') return item('b' + act.i).t / (ofen(S.up.ofen).mult * (1 + 0.02 * S.up.blasebalg) * tempo);
-    return item('w' + act.i).t / (amboss(S.up.amboss).mult * (1 + 0.02 * S.up.zange) * tempo);
+    const quart = sl && S.up.quartier ? 1 + 0.002 * S.up.quartier * hLevel((sl.hx && sl.hx[CAT[act.type]]) || 0).L : 1;
+    const tempo = set('tempo') * (sl ? 1 + 0.02 * S.up.bier : 1) * own * quart * (REC ? 1 + 0.02 * (S.up.flasche || 0) : 1);
+    const esse = S.up.esse ? 1.5 : 1;
+    if (act.type === 'cut') return cutTime(act.i) / (tempo * (1 + 0.03 * (S.up.schleifrad || 0)) * (1 + 0.1 * advLv('schleifmeisterei')));
+    if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (S.up.bohrer ? 1.5 : 1) * (1 + 0.01 * S.up.schleifstein) * (act.i >= 3 ? 1 + 0.01 * (S.up.helmlampe || 0) : 1) * (1 + 0.01 * advLv('tiefenkunde') * act.i) * tempo);
+    if (act.type === 'smelt') return item('b' + act.i).t / (ofen(S.up.ofen).mult * (1 + 0.02 * S.up.blasebalg) * (1 + 0.1 * (S.up.ofen2 || 0)) * (sl ? 1 + 0.02 * (S.up.feuerzange || 0) : 1) * esse * tempo);
+    return item('w' + act.i).t / (amboss(S.up.amboss).mult * (1 + 0.02 * S.up.zange) * esse * tempo);
   }
 
   /* ---------- Gehilfen-Stufen (getrennt von dir) ---------- */
@@ -457,10 +495,10 @@ const G = (() => {
     return b;
   }
   const doubleChance = id => { const L = sk('bergbau'); return Math.min(0.6, 0.003 * L.lvl + 0.005 * L.m + 0.005 * S.up.hufeisen + eqStats().dbl + (id ? mBonus(id).dbl : 0)); };
-  const findChance = () => { const L = sk('schuerfen'); return (0.008 + 0.0002 * L.lvl + 0.0005 * L.m) * set('fundFaktor') * (1 + 0.03 * S.up.lupe) * (1 + eqStats().find) * (1 + 0.1 * advLv('edelsteinkunde')); };
+  const findChance = () => { const L = sk('schuerfen'); return (0.008 + 0.0002 * L.lvl + 0.0005 * L.m) * set('fundFaktor') * (1 + 0.03 * S.up.lupe) * (1 + eqStats().find) * (1 + 0.1 * advLv('edelsteinkunde')) * (1 + 0.01 * (S.up.meissel || 0)); };
 
   function addXp(skill, amt) {
-    amt *= set('epFaktor') * (1 + 0.01 * S.up.grubenkarte) * (1 + eqStats().xp) * (skill === 'bergbau' ? 1 + 0.01 * S.up.handschuhe : 1);
+    amt *= set('epFaktor') * (S.up.ahnenhelm ? 1.15 : 1) * (1 + 0.01 * S.up.grubenkarte) * (1 + eqStats().xp) * (skill === 'bergbau' ? 1 + 0.01 * S.up.handschuhe : 1);
     const before = sk(skill);
     S.xp[skill] += amt;
     if (REC) REC.xp[skill] = (REC.xp[skill] || 0) + amt;
@@ -477,14 +515,14 @@ const G = (() => {
     const L = sk('schuerfen');
     let pool = FINDS.filter(f => L.lvl >= f.lvl && (!f.m || (L.lvl >= 99 && L.m >= f.m)));
     if (rare) pool = pool.slice(-3);
-    let tot = 0; const ex = Math.max(0.2, 0.5 - 0.02 * S.up.schatzkarte);
+    let tot = 0; const ex = Math.max(force ? 0.05 : 0.2, 0.5 - 0.02 * S.up.schatzkarte - (force ? 0.03 * (S.up.glueck || 0) : 0));
     const w = pool.map(f => { const x = 1 / Math.pow(f.v, ex); tot += x; return x; });
     let r = Math.random() * tot, f = pool[0];
     for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) { f = pool[i]; break; } }
     if (!S.seen[f.id]) { S.seen[f.id] = 0; bump(); }
     S.seen[f.id]++;
     S.stats.finds++;
-    if (truheUsed() + f.sz > truheCap()) {   // Truhe voll: Fund geht verloren (zählt aber fürs Sammelbuch)
+    if (truheUsed() + szOf(f.id) > truheCap()) {   // Truhe voll: Fund geht verloren (zählt aber fürs Sammelbuch)
       S.stats.lost = (S.stats.lost || 0) + 1;
       if (REC) REC.lost[f.id] = (REC.lost[f.id] || 0) + 1; else hooks.lost(f);
       return Object.assign({ lost: true }, f);
@@ -497,8 +535,9 @@ const G = (() => {
     return f;
   }
 
-  const truheCap = () => Math.round(30 * Math.pow(1.2, S.up.truhe || 0));
-  function truheUsed() { let u = 0; for (const id in S.truhe) u += (FIND_BY[id] ? FIND_BY[id].sz : 1) * S.truhe[id]; return u; }
+  const truheCap = () => Math.round(30 * Math.pow(1.2, S.up.truhe || 0)) + 3 * (S.up.guertel || 0);
+  const szOf = id => { const f = FIND_BY[id]; if (!f) return 1; return f.kind === 'gem' && id[0] === 'g' ? f.sz * Math.max(0.3, 1 - 0.1 * advLv('steinkunde')) : f.sz; };
+  function truheUsed() { let u = 0; for (const id in S.truhe) u += szOf(id) * S.truhe[id]; return Math.round(u * 10) / 10; }
   function complete(sl, idx) {
     const a = sl.act;
     if (a.type === 'cut') {
@@ -507,6 +546,7 @@ const G = (() => {
       S.truhe[raw]--; if (S.truhe[raw] <= 0) { delete S.truhe[raw]; bump(); }
       if (!S.truhe[cid]) { S.truhe[cid] = 0; bump(); }
       S.truhe[cid]++;
+      if (Math.random() < Math.min(0.3, 0.02 * advLv('schleifmeisterei')) && truheUsed() + szOf(cid) <= truheCap()) S.truhe[cid]++;   // Bonus-Stein
       if (!S.seen[cid]) { S.seen[cid] = 0; bump(); }
       S.seen[cid]++;
       if (REC) REC.items[cid] = (REC.items[cid] || 0) + 1;
@@ -538,8 +578,12 @@ const G = (() => {
     const saved = Math.random() < (idx === 0 ? mBonus(id).save : hBonus(sl, CAT[a.type]).extra);
     for (const k in inp) { inV += item(k).v * inp[k]; if (!saved) remItem(k, inp[k]); }
     if (saved) inV = 0;
-    addItem(id, 1);
-    if (!REC) { const v = Math.max(0, it.v - inV) * priceMult() * mBonus(id).price; hooks.prod(v, free(id) > 0 ? v : 0); }
+    let outN = 1;
+    if (a.type === 'smelt' && Math.random() < Math.min(0.45, 0.03 * advLv('schmelzkunst'))) outN = 2;
+    if (a.type === 'smith' && Math.random() < 0.01 * (S.up.werkbank || 0)) outN = 2;
+    outN = Math.max(1, Math.min(outN, capacity() - invCount() + Object.values(inp).reduce((x, y) => x + y, 0)));
+    addItem(id, outN);
+    if (!REC) { const v = Math.max(0, it.v * outN - inV) * priceMult() * mBonus(id).price; hooks.prod(v, free(id) > 0 ? v : 0); }
     if (REC) REC.items[id] = (REC.items[id] || 0) + 1; else hooks.gain(idx, id, 1);
     award(idx, sl, a.type, it.xp, id, 0);
     return '';
@@ -577,7 +621,7 @@ const G = (() => {
   function sellFind(id, n) {
     n = Math.min(n, S.truhe[id] || 0);
     if (n <= 0) return 0;
-    const g = FIND_BY[id].v * priceMult() * n;
+    const g = FIND_BY[id].v * priceMult() * (1 + 0.02 * (S.up.marktschreier || 0)) * n;
     S.truhe[id] -= n; if (S.truhe[id] <= 0) { delete S.truhe[id]; bump(); }
     S.gold += g; S.stats.gold += g;
     addXp('handeln', g * 0.25);
@@ -613,7 +657,7 @@ const G = (() => {
     const a = S.slots[0].act; const i = Math.max(a ? a.i : 0, who === 'am' ? bestOre() : 0);
     const per = set('wegProSohle') * (dest === 'lager' ? 2 / 3 : 1);
     const base = (set(WEG[dest]) + per * i) / set('tempo') / (1 + 0.1 * advLv('handelswege'));
-    return Math.max(1, who === 'am' ? base * 1.5 : base / (1 + eqStats().way));
+    return Math.max(1, who === 'am' ? base * 1.5 / (S.up.kontor ? 1.5 : 1) : base / (1 + eqStats().way));
   }
   function startTrip() {
     if (S.trip && S.trip.dest === 'haendler' && S.trip.t < S.trip.dur / 2) { if (S.trip.sell) return 'Du bist schon unterwegs'; S.trip.sell = true; bump(); return ''; }
@@ -638,7 +682,7 @@ const G = (() => {
   }
   function transPer() {
     const tr = trans(S.up.transport);
-    return tr ? tr.iv / tr.amt / (1 + 0.03 * S.up.schmiere) : 0;
+    return tr ? tr.iv / tr.amt / (1 + 0.03 * S.up.schmiere) / (S.up.transport2 ? 2 : 1) : 0;
   }
   function sellOneAuto() {
     let best = null, bv = Infinity;
@@ -662,7 +706,7 @@ const G = (() => {
 
   /* ---------- Forschung, Schichtplan, Lagerverwalter ---------- */
   const researched = k => !!(S.research && S.research.done[k]);
-  const qSlots = () => researched('schichtplan') ? 1 + S.up.schichtplan : 0;
+  const qSlots = () => researched('schichtplan') ? 1 + S.up.schichtplan + advLv('vorarbeiterbuch') : 0;
   const goalSlots = () => 2 + S.up.ziele;                                       // 📦 Lagervorrat (dauerhaft)
   const orderSlots = () => 2 + (S.up.auftragsbuch || 0) + (S.slotGrant || 0);  // 📋 Aufträge (einmalig)
   const isOrder = g => !!g.src || !!g.once;
@@ -1506,8 +1550,12 @@ const G = (() => {
       const key = 'res_adv_' + a.key, lv = advLv(a.key);
       const running = S.research.run.some(c => c.key === 'adv_' + a.key) || !!S.pendBuy[key];
       const T = TOT_ADV[a.key];
+      if (a.max && lv >= a.max) { add({ sec: 'forschung', key, title: '📜 ' + a.n, d: a.d, cur: 'Erforscht', maxed: true, research: true }); return; }
+      let areq = a.free ? '' : hallLv('bibliothek') ? '' : 'Bibliothek (Zwergenhalle)';
+      if (!areq && a.rq && !reqMet(a.rq[0], a.rq[1])) areq = reqText(a.rq[0], a.rq[1]);
+      if (!areq && a.needRes && !researched(a.needRes)) areq = 'Forschung ' + RESEARCH.find(r => r.key === a.needRes).n;
       add({ sec: 'forschung', key, title: '📚 ' + a.n, cur: 'Stufe ' + lv + (T ? ' · gesamt ' + T(lv) : '') + ' · Dauer ' + fmtTime(a.dur * Math.pow(1.5, lv) / set('tempo')), next: 'Stufe ' + (lv + 1) + (T ? ' · ' + T(lv + 1) : ''), eff: a.d, d: a.d,
-        price: cost(a.g * Math.pow(2.5, lv)), req: hallLv('bibliothek') ? '' : 'Bibliothek (Zwergenhalle)', mats: a.mats.map(([id, n]) => M(id, n * (1 + 0.5 * lv))),
+        price: cost(a.g * Math.pow(2.5, lv)), req: areq, mats: a.mats.map(([id, n]) => M(id, n * (1 + 0.5 * lv))),
         research: true, adv: a.key, running: S.research.run.some(c => c.key === 'adv_' + a.key), busy: resBusy() && !running });
     });
     // Werkzeug
@@ -1567,6 +1615,18 @@ const G = (() => {
       add({ sec: x.sec, key: x.key, title: x.n, cur: 'Stufe ' + lv + (T ? ' · gesamt ' + T(lv) : ''), next: 'Stufe ' + (lv + 1) + (T ? ' · ' + T(lv + 1) : ''), eff: x.d, small: true, d: x.d,
         price: cost(x.g * Math.pow(2.3, lv)), req: '', mats: [M(x.mat, x.mn * (lv < 10 ? Math.pow(1.7, lv) : Math.pow(1.7, 9) * (1 + 0.1 * (lv - 9))))] });
     });
+    BIG.forEach(x => {
+      const lv = u[x.key] || 0, maxed = !!(x.max && lv >= x.max), T = TOT[x.key];
+      let req = '';
+      if (x.rq && !reqMet(x.rq[0], x.rq[1])) req = reqText(x.rq[0], x.rq[1]);
+      else if (x.total && totalLvl() < x.total) req = 'Gesamtstufe ' + x.total;
+      else if (x.hall && hallLv(x.hall[0]) < x.hall[1]) req = HALL.find(h => h.key === x.hall[0]).n + ' Stufe ' + x.hall[1];
+      else if (x.needTrans && !S.up.transport) req = 'einen Transport';
+      else if (x.needHelper && S.slots.length < 2) req = 'einen Gehilfen';
+      add({ sec: x.sec, key: x.key, title: (x.max ? '💥 ' : '🔸 ') + x.n, cur: x.max ? (maxed ? 'Gekauft' : 'Noch nicht gekauft') : 'Stufe ' + lv + (T ? ' · gesamt ' + T(lv) : ''),
+        next: x.max ? 'einmaliger Kauf' : 'Stufe ' + (lv + 1) + (T ? ' · ' + T(lv + 1) : ''), eff: x.d, d: x.d, maxed, big: true,
+        price: cost(x.g * Math.pow(x.gm || 1, lv)), req, mats: x.mats.map(([id, n]) => M(id, n * (1 + 0.6 * lv))), siegel: x.siegel || 0, truhe: x.truhe || null });
+    });
     const order = {}; SECTIONS.forEach((x, i) => order[x[0]] = i);
     return out.map((e, i) => (e._i = i, e)).sort((a, b) => order[a.sec] - order[b.sec] || a._i - b._i);
   }
@@ -1607,6 +1667,10 @@ const G = (() => {
       if (e.req) return 'Braucht ' + e.req;
       if (S.gold < e.price) return 'Nicht genug Gold';
       for (const [id, n] of e.mats) if ((S.inv[id] || 0) < n) return 'Braucht ' + n + '× ' + item(id).name;
+      if (e.siegel && (S.siegel || 0) < e.siegel) return 'Braucht ' + e.siegel + ' Zunftsiegel';
+      if (e.truhe) for (const [id, n] of e.truhe) if ((S.truhe[id] || 0) < n) return 'Braucht ' + n + '× ' + FIND_BY[id].n + ' in der Truhe';
+      if (e.siegel) S.siegel -= e.siegel;
+      if (e.truhe) for (const [id, n] of e.truhe) { S.truhe[id] -= n; if (S.truhe[id] <= 0) delete S.truhe[id]; }
       S.gold -= e.price;
       for (const [id, n] of e.mats) remItem(id, n);
     }
@@ -1629,6 +1693,7 @@ const G = (() => {
     }
     if (key === 'vorarbeiter') S.up.vorarbeiter = 1;
     else S.up[key] = (S.up[key] || 0) + 1;
+    if (key === 'tiegel') applyRecipes();
     if (key === 'gehilfen') S.slots.push({ hx: { abbau: 0, schmelzen: 0, schmieden: 0 }, name: helperName(S.up.gehilfen - 1), act: { type: 'mine', i: bestOre() }, prog: 0, block: '', follow: true, einsatz: 'frei' });
     bump();
     if (!REC) hooks.bought(key);
@@ -1796,7 +1861,12 @@ const G = (() => {
   }
 
   function init() { load(); S.last = S.last || Date.now(); migrate(); }
+  // Legierungstiegel: Bauteile bei Waren um 1 senken (wenn mehr als 1)
+  function applyRecipes() {
+    for (const i in WARE_PART) { const [p, n] = WARE_PART[i]; if (n > 1) item('w' + i).inp[p] = n - (S.up.tiegel ? 1 : 0); }
+  }
   function migrate() {
+    applyRecipes();
     if (S.amDaily === undefined) S.amDaily = !!researched('auftragsmeister');
     S.slots.forEach((sl, i) => { if (i > 0 && !sl.einsatz) sl.einsatz = sl.managed ? 'alles' : 'frei'; });
     if (S.research.cur) { S.research.run.push(S.research.cur); S.research.cur = null; }   // alte Forschung übernehmen
@@ -1806,7 +1876,7 @@ const G = (() => {
   }
 
   return {
-    setSell, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,

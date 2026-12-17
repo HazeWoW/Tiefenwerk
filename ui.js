@@ -272,7 +272,7 @@
       if (!open) return;
       es.forEach(e => {
         if (e.maxed) {
-          h += `<div class="card shop ${e.small ? 'smallup' : ''}"><div class="row"><div class="grow"><h3>${esc(e.title)}</h3><div class="muted small">${esc(e.d || e.cur)}</div></div><span class="check">✓ ${e.small || e.research ? esc(e.cur) : 'Max.'}</span></div></div>`;
+          h += `<div class="card shop ${e.small ? 'smallup' : ''}"><div class="row"><div class="grow"><h3>${esc(e.title)}</h3><div class="muted small">${esc(e.d || e.cur)}</div></div><span class="check">✓ ${e.small || e.research || e.big ? esc(e.cur) : 'Max.'}</span></div></div>`;
           return;
         }
         if (e.research) {
@@ -466,6 +466,8 @@
     fundFaktor: ['Fundchance', 'Faktor für Edelsteine & Fossilien.'],
     offlineBasisH: ['Offline-Grenze (Std)', 'Grundwert ohne Nachtschicht-Verbesserung.'],
     gehilfenEP: ['Gehilfen-EP-Faktor', 'Wie schnell Gehilfen ihre eigenen Stufen steigern. 2 = doppelt so schnell.'],
+    schleifZeit: ['Schleifzeit Quarz (s)', 'Sekunden für den ersten Stein. Jeder höhere Stein dauert länger (siehe Anstieg).'],
+    schleifAnstieg: ['Schleifzeit-Anstieg (×)', 'Faktor je höherem Stein. 1,28 = Herz des Berges dauert ca. 12 min.'],
     schleifEPBedarf: ['EP-Bedarf Schleifen', 'Anteil der normalen EP, die Schleifen pro Stufe braucht (0,05 = ein Zwanzigstel). Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP.'],
     wochenStunden: ['Großauftrag (Std)', 'So viele Stunden Produktion soll ein Großauftrag dauern – nach deiner gemessenen Leistung (alle Zwerge zusammen).'],
     tagMinMin: ['Tagesauftrag min. (Min)', 'Kleinste Dauer eines Tagesauftrags in Minuten Produktion.'],
@@ -774,12 +776,42 @@
   /* ---------- Modal ---------- */
   function openModal(html) {
     const sh = $('#sheet');
+    openedFlag = true;
     sh.innerHTML = '<div class="grab"></div>' + html;
     sh.style.transition = ''; sh.style.transform = '';
     $('#modal').classList.remove('hidden'); $('#modal').style.background = '';
     sh.scrollTop = 0;
   }
-  function closeModal() { $('#modal').classList.add('hidden'); $('#sheet').style.transform = ''; }
+  function closeModal() { $('#modal').classList.add('hidden'); $('#sheet').style.transform = ''; backStack.length = 0; curFn = null; curRe = null; }
+  /* ---------- Zurück zum vorherigen Fenster ---------- */
+  let curRe = null, curFn = null, openedFlag = false, restoring = false;
+  const backStack = [];
+  function regModal(fn) {
+    const w = function (...args) {
+      const wasOpen = !$('#modal').classList.contains('hidden');
+      const prevRe = curRe, prevFn = curFn;
+      openedFlag = false;
+      const r = fn.apply(this, args);
+      if (openedFlag) {
+        if (!restoring) {
+          if (!wasOpen) backStack.length = 0;
+          else {
+            let k = -1; backStack.forEach((x, i) => { if (x.fn === fn) k = i; });
+            if (k >= 0) backStack.length = k;   // Fenster liegt schon darunter: dorthin zurück statt neu stapeln
+            else if (prevFn && prevFn !== fn && prevRe) backStack.push({ fn: prevFn, re: prevRe });
+          }
+        }
+        curFn = fn; curRe = () => w(...args);
+      }
+      return r;
+    };
+    return w;
+  }
+  // vom Spieler geschlossen (Wischen, daneben tippen, ✕): zurück zum vorherigen Fenster, sonst zu
+  function dismissModal() {
+    if (backStack.length) { const re = backStack.pop().re; restoring = true; try { re(); } finally { restoring = false; } $('#modal').style.background = ''; return; }
+    closeModal();
+  }
   // Fenster durch Herunterziehen schließen
   (() => {
     const sh = $('#sheet'), md = $('#modal');
@@ -804,12 +836,12 @@
       sh.style.transition = 'transform .22s ease-out';
       if (dy > 110 || (v > 0.6 && dy > 40)) {
         sh.style.transform = 'translateY(110%)';
-        setTimeout(() => { closeModal(); md.style.background = ''; sh.style.transition = ''; }, 220);
+        setTimeout(() => { sh.style.transition = ''; dismissModal(); md.style.background = ''; }, 220);
       } else { sh.style.transform = ''; md.style.background = ''; }
       drag = false; dy = 0;
     });
   })();
-  $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+  $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') dismissModal(); });
 
   function pickModal(idx, forQueue) {
     const s = S(), sl = s.slots[idx];
@@ -1341,7 +1373,7 @@
   function action(b) {
     const s = S(), d = b.dataset;
     switch (d.a) {
-      case 'close': closeModal(); break;
+      case 'close': dismissModal(); break;
       case 'pick': pickModal(+d.i); break;
       case 'assign': {
         const act = { type: d.type, i: +d.i };
@@ -1503,6 +1535,10 @@
     refresh(false);
     if (Date.now() - lastSave > 10000) { G.save(); lastSave = Date.now(); }
   }
+  pickModal = regModal(pickModal); masteryModal = regModal(masteryModal); einsatzModal = regModal(einsatzModal); fachModal = regModal(fachModal);
+  qCondModal = regModal(qCondModal); goalPickModal = regModal(goalPickModal); goalAmountModal = regModal(goalAmountModal); lagerModal = regModal(lagerModal);
+  chainPickModal = regModal(chainPickModal); chainModal = regModal(chainModal); equipModal = regModal(equipModal); gemModal = regModal(gemModal);
+  minModal = regModal(minModal); purchase = regModal(purchase);
   setInterval(loop, 250);
   document.addEventListener('visibilitychange', () => { if (document.hidden) G.save(); else loop(); });
   window.addEventListener('pagehide', () => G.save());
