@@ -260,6 +260,62 @@
     const c = on ? '' : G.slotCheck(e.mats.length), full = c && c !== 'wait';
     return `<button class="lock ${on ? 'on okbox' : ''} ${full ? 'full' : ''}" data-a="oshop" data-key="${e.key}">📦${on ? (wait ? '⏳' : '✓') : ''}</button>${on && G.shopReady(e.key) ? '<span class="good small">✓ Material bereit</span>' : ''}${full ? `<span class="fullnote">${esc(c)}</span>` : c === 'wait' ? '<span class="muted small">→ Warteliste</span>' : ''}`;
   }
+  function shopCard(e, s, extra) {
+    let h = '';
+      if (e.maxed) {
+        h += `<div class="card shop ${e.small ? 'smallup' : ''}">${extra || ''}${star(e)}<h3>${esc(e.title)}</h3><div class="check small shopcur">✓ ${e.small || e.research || e.big ? esc(e.cur) : 'Max.'}</div><div class="muted small">${esc(e.d || e.cur)}</div></div>`;
+        return h;
+      }
+      if (e.research) {
+        h += `<div class="card shop">${extra || ''}${star(e)}<h3>${esc(e.title)}</h3><div class="muted small shopcur">${esc(e.cur)}</div>
+          <div class="eff muted small">${esc(e.d)}</div>`;
+        if (e.running) h += `<div class="bar" style="margin:6px 0 4px"><div class="fill" data-p="research:${e.key.slice(4)}"></div></div><div class="muted small">📜 Forschung läuft · noch <span data-k="research:${e.key.slice(4)}"></span></div></div>`;
+        else {
+          if (e.mats.length && !e.req) h += `<div class="mats">${matHtml(e.mats)}</div>`;
+          h += `<div class="btns">`;
+          if (s.pendBuy[e.key]) h += `<span class="muted">🚶 wird zum Händler gebracht …</span>`;
+          else if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
+          else if (e.busy) h += `<span class="muted small">Es läuft schon eine andere Forschung.</span>`;
+          else h += `<button class="btn gold" data-a="buy" data-key="${e.key}" data-cost="${e.price}" data-need="${e.mats.map(m => m.join(':')).join(',')}">Erforschen · ${fmt(e.price)} Gold</button>`;
+          h += orderBtn(e) + `</div></div>`;
+        }
+        return h;
+      }
+      h += `<div class="card shop ${e.small ? 'smallup' : ''}">${extra || ''}${star(e)}
+        <h3>${esc(e.title)}</h3>${e.small ? `<div class="muted small shopcur">${esc(e.cur)}</div>` : ''}
+        ${e.small ? '' : `<div class="muted small">Jetzt: ${esc(e.cur)}</div>`}
+        <div class="eff">${e.small ? esc(e.eff) : `Nächste Stufe: <b>${esc(e.next)}</b> <span class="muted">– ${esc(e.eff)}</span>`}</div>
+        ${e.mats.length && !e.req ? `<div class="mats">${matHtml(e.mats)}</div>` : ''}
+        <div class="btns">`;
+      if (s.pendBuy[e.key]) { h += `<span class="muted">🚶 wird geliefert …</span></div></div>`; return h; }
+      if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
+      else h += `<button class="btn gold" data-a="buy" data-key="${e.key}" data-cost="${e.price}" data-need="${e.mats.map(m => m.join(':')).join(',')}">Kaufen · ${fmt(e.price)} Gold</button>`;
+      h += orderBtn(e);
+      if (e.smith) {
+        const it = G.item(e.smith.id);
+        if (e.smith.req) h += `<span class="req small">⚒️ Schmieden ab ${esc(e.smith.req)}</span>`;
+        else h += `<button class="btn" data-a="smith" data-key="${e.key}" data-need="${e.smith.id}:${e.smith.n}">⚒️ Schmieden · ${e.smith.n}× ${esc(it.name)} <span class="muted">(<span data-k="inv:${e.smith.id}"></span>)</span></button>`;
+      }
+      h += `</div></div>`;
+
+    return h;
+  }
+  const star = e => `<button class="lock star ${marked(e.key) ? 'on' : ''}" data-a="mark" data-key="${e.key}">${marked(e.key) ? '⭐' : '☆'}</button>`;
+  const marked = k => !!(S().ui && S().ui.marks && S().ui.marks.includes(k));
+  function missing(e, s) {
+    if (e.maxed) return '✓ fertig';
+    if (e.running) return '📜 Forschung läuft';
+    if (s.pendBuy[e.key]) return '🚶 wird geliefert';
+    if (canBuy(e, s)) return '✓ kaufbar';
+    const p = [];
+    if (e.req) p.push('Braucht ' + e.req);
+    if (e.busy) p.push('andere Forschung läuft');
+    if (s.gold < e.price) p.push(fmt(e.price - s.gold) + ' Gold');
+    e.mats.forEach(([id, n]) => { const have = s.inv[id] || 0; if (have < n) p.push((n - have) + '× ' + G.item(id).name); });
+    if (e.siegel && (s.siegel || 0) < e.siegel) p.push((e.siegel - (s.siegel || 0)) + ' Zunftsiegel');
+    if (e.truhe) e.truhe.forEach(([id, n]) => { if ((s.truhe[id] || 0) < n) p.push(n + '× ' + G.FIND_BY[id].n + ' (Truhe)'); });
+    return 'fehlt: ' + p.join(' · ');
+  }
   function vHaendler() {
     const s = S();
     let h = `<div class="card"><h3>Händler & Werkstatt</h3>
@@ -267,7 +323,22 @@
     const list = G.shopList();
     const only = !!(s.ui && s.ui.onlyBuy);
     const nBuy = list.filter(e => canBuy(e, s)).length;
-    h += `<button class="btn ${only ? 'gold' : 'ghost'} big" style="margin-bottom:10px" data-a="onlybuy">🛒 Nur kaufbare (${nBuy})${only ? ' · an' : ''}</button>`;
+    s.ui = s.ui || { open: {} }; s.ui.marks = s.ui.marks || [];
+    // Merkliste aufräumen: Einmaliges verschwindet nach dem Kauf bzw. Forschungsstart
+    s.ui.marks = s.ui.marks.filter(k => { const e = list.find(x => x.key === k); return e && !e.maxed && !(e.research && e.running); });
+    const mk = !!s.ui.markView;
+    h += `<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn ${only ? 'gold' : 'ghost'} grow" data-a="onlybuy">🛒 Nur kaufbare (${nBuy})</button><button class="btn ${mk ? 'gold' : 'ghost'} grow" data-a="markview">⭐ Merkliste (${s.ui.marks.length})</button></div>`;
+    if (mk) {
+      const ml = s.ui.marks.map(k => list.find(x => x.key === k)).filter(e => e && (!only || canBuy(e, s)));
+      if (!s.ui.marks.length) h += `<div class="card muted">Noch nichts markiert. Tipp bei einer Karte auf ☆, um sie auf die Merkliste zu setzen.</div>`;
+      else if (!ml.length) h += `<div class="card muted">Von deiner Merkliste ist gerade nichts kaufbar.</div>`;
+      ml.forEach(e => {
+        const k = s.ui.marks.indexOf(e.key), ok = canBuy(e, s);
+        const bar = `<div class="markbar"><span class="qn">${k + 1}</span><span class="grow small ${ok ? 'good' : 'muted'}">${esc(missing(e, s))}</span><button class="lock" data-a="mup" data-key="${e.key}">▲</button><button class="lock" data-a="mdown" data-key="${e.key}">▼</button><button class="lock" data-a="mark" data-key="${e.key}">✕</button></div>`;
+        h += shopCard(e, s, bar);
+      });
+      return h;
+    }
     if (only && !nBuy) h += `<div class="card muted">Gerade ist nichts kaufbar – es fehlt Gold, Material oder eine Voraussetzung.</div>`;
     G.SECTIONS.forEach(([sec, title]) => {
       const es = list.filter(e => e.sec === sec && (!only || canBuy(e, s)));
@@ -275,43 +346,7 @@
       const open = only || !!(s.ui && s.ui.open[sec]);
       h += `<h2 class="fold" ${only ? '' : `data-a="fold" data-sec="${sec}"`}><span class="arrow">${open ? '▾' : '▸'}</span> ${title} <span class="buyable" data-k="buyable:${sec}"></span></h2>`;
       if (!open) return;
-      es.forEach(e => {
-        if (e.maxed) {
-          h += `<div class="card shop ${e.small ? 'smallup' : ''}"><h3>${esc(e.title)}</h3><div class="check small shopcur">✓ ${e.small || e.research || e.big ? esc(e.cur) : 'Max.'}</div><div class="muted small">${esc(e.d || e.cur)}</div></div>`;
-          return;
-        }
-        if (e.research) {
-          h += `<div class="card shop"><h3>${esc(e.title)}</h3><div class="muted small shopcur">${esc(e.cur)}</div>
-            <div class="eff muted small">${esc(e.d)}</div>`;
-          if (e.running) h += `<div class="bar" style="margin:6px 0 4px"><div class="fill" data-p="research:${e.key.slice(4)}"></div></div><div class="muted small">📜 Forschung läuft · noch <span data-k="research:${e.key.slice(4)}"></span></div></div>`;
-          else {
-            if (e.mats.length && !e.req) h += `<div class="mats">${matHtml(e.mats)}</div>`;
-            h += `<div class="btns">`;
-            if (s.pendBuy[e.key]) h += `<span class="muted">🚶 wird zum Händler gebracht …</span>`;
-            else if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
-            else if (e.busy) h += `<span class="muted small">Es läuft schon eine andere Forschung.</span>`;
-            else h += `<button class="btn gold" data-a="buy" data-key="${e.key}" data-cost="${e.price}" data-need="${e.mats.map(m => m.join(':')).join(',')}">Erforschen · ${fmt(e.price)} Gold</button>`;
-            h += orderBtn(e) + `</div></div>`;
-          }
-          return;
-        }
-        h += `<div class="card shop ${e.small ? 'smallup' : ''}">
-          <h3>${esc(e.title)}</h3>${e.small ? `<div class="muted small shopcur">${esc(e.cur)}</div>` : ''}
-          ${e.small ? '' : `<div class="muted small">Jetzt: ${esc(e.cur)}</div>`}
-          <div class="eff">${e.small ? esc(e.eff) : `Nächste Stufe: <b>${esc(e.next)}</b> <span class="muted">– ${esc(e.eff)}</span>`}</div>
-          ${e.mats.length && !e.req ? `<div class="mats">${matHtml(e.mats)}</div>` : ''}
-          <div class="btns">`;
-        if (s.pendBuy[e.key]) { h += `<span class="muted">🚶 wird geliefert …</span></div></div>`; return; }
-        if (e.req) h += `<span class="req">🔒 Braucht ${esc(e.req)}</span>`;
-        else h += `<button class="btn gold" data-a="buy" data-key="${e.key}" data-cost="${e.price}" data-need="${e.mats.map(m => m.join(':')).join(',')}">Kaufen · ${fmt(e.price)} Gold</button>`;
-        h += orderBtn(e);
-        if (e.smith) {
-          const it = G.item(e.smith.id);
-          if (e.smith.req) h += `<span class="req small">⚒️ Schmieden ab ${esc(e.smith.req)}</span>`;
-          else h += `<button class="btn" data-a="smith" data-key="${e.key}" data-need="${e.smith.id}:${e.smith.n}">⚒️ Schmieden · ${e.smith.n}× ${esc(it.name)} <span class="muted">(<span data-k="inv:${e.smith.id}"></span>)</span></button>`;
-        }
-        h += `</div></div>`;
-      });
+      es.forEach(e => { h += shopCard(e, s); });
       if (sec === 'handel' && s.up.transport) {
         h += `<div class="card shop"><h3>Automatischer Verkauf</h3>
           <div class="muted small">Schaltet deinen Transport ein oder aus. Ausgeschaltet bleibt er stehen – auch während die App zu ist.</div>
@@ -1483,6 +1518,9 @@
       case 'gpick': if (GP_SELL) { const r = G.setSell(d.id); closeModal(); toastR(r, '💰 Wird jetzt laufend hergestellt und verkauft'); } else goalAmountModal(d.id); break;
       case 'sellset': goalPickModal(false, true); break;
       case 'selldel': G.setSell(null); break;
+      case 'markview': s.ui = s.ui || { open: {} }; s.ui.markView = !s.ui.markView; window.scrollTo(0, 0); render(true); break;
+      case 'mark': { s.ui = s.ui || { open: {} }; const m = s.ui.marks = s.ui.marks || []; const i = m.indexOf(d.key); if (i >= 0) m.splice(i, 1); else { m.push(d.key); toast('⭐ Auf die Merkliste gesetzt (Platz ' + m.length + ')'); } render(true); break; }
+      case 'mup': case 'mdown': { const m = s.ui.marks, i = m.indexOf(d.key), j = d.a === 'mup' ? i - 1 : i + 1; if (i < 0 || j < 0 || j >= m.length) return; [m[i], m[j]] = [m[j], m[i]]; render(true); break; }
       case 'onlybuy': s.ui = s.ui || { open: {} }; s.ui.onlyBuy = !s.ui.onlyBuy; window.scrollTo(0, 0); render(true); break;
       case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
       case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
@@ -1563,9 +1601,9 @@
     const r = G.update();
     if (r && r.elapsed >= 60) reportModal(r);
     if (G.rev !== lastRev && tab !== 'verwaltung') render();
-    else if (tab === 'haendler' && S().ui && S().ui.onlyBuy && Date.now() - lastBuyChk > 1000) {   // Liste „Nur kaufbare“ aktuell halten
+    else if (tab === 'haendler' && S().ui && (S().ui.onlyBuy || S().ui.markView) && Date.now() - lastBuyChk > 1000) {   // Liste „Nur kaufbare“ aktuell halten
       lastBuyChk = Date.now();
-      const sig = G.shopList().filter(e => canBuy(e, S())).map(e => e.key).join();
+      const sig = G.shopList().filter(e => canBuy(e, S())).map(e => e.key).join() + (S().ui.markView ? '|' + S().gold : '');
       if (sig !== lastBuySig) { lastBuySig = sig; render(); }
     }
     refresh(false);
