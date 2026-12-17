@@ -560,11 +560,53 @@
     const html = VIEWS[tab]();
     if (!force && html === lastHtml) return;
     lastHtml = html;
-    const y = window.scrollY;
+    const y = window.scrollY, anc = force === 'top' ? [] : anchors(), h0 = view.scrollHeight;
     view.innerHTML = html;
     window.scrollTo(0, y);
     refresh(true);
+    keepAnchor(anc, h0);
   }
+  /* ---------- Scroll-Anker: was oben im Bild ist, bleibt an derselben Stelle ---------- */
+  const ANC_SEL = 'h2, h3, .card, .item, .order, .readyrow, .opt';
+  const topEdge = () => { const t = $('#top'); return t ? t.getBoundingClientRect().bottom : 0; };
+  function sig(e) {
+    const k = e.querySelector('[data-key],[data-id],[data-g],[data-ref]');
+    const key = k ? (k.dataset.key || k.dataset.id || k.dataset.g || k.dataset.ref || '') : '';
+    return e.tagName + '|' + e.className + '|' + key + '|' + e.textContent.replace(/[\d.,:%×\/+−-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 50);
+  }
+  function anchors() {
+    const top = topEdge(), out = [], seen = {};
+    for (const e of view.querySelectorAll(ANC_SEL)) {
+      const s = sig(e); seen[s] = (seen[s] || 0) + 1;
+      const r = e.getBoundingClientRect();
+      if (r.height === 0 || r.top < top - 1) continue;   // nur was im Bild beginnt (keine großen Behälter darüber)
+      out.push({ s, n: seen[s], top: r.top });
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+  let padNat = 0;
+  function keepAnchor(anc, h0) {
+    if (!anc.length) return;
+    const all = [...view.querySelectorAll(ANC_SEL)], cnt = {};
+    const idx = all.map(e => { const s = sig(e); cnt[s] = (cnt[s] || 0) + 1; return [s, cnt[s], e]; });
+    for (const a of anc) {
+      const m = idx.find(([s, n]) => s === a.s && n === a.n);
+      if (!m) continue;
+      const d = m[2].getBoundingClientRect().top - a.top;
+      if (Math.abs(d) < 1) return;
+      const maxY = document.documentElement.scrollHeight - window.innerHeight;
+      if (window.scrollY + d > maxY) {   // Seite wurde kürzer: unten Platz lassen, damit nichts nachrückt
+        padNat = view.scrollHeight; view.style.minHeight = (view.offsetHeight + (window.scrollY + d - maxY)) + 'px';
+      }
+      window.scrollBy(0, d);
+      return;
+    }
+  }
+  window.addEventListener('scroll', () => {
+    if (!view.style.minHeight) return;
+    if (window.scrollY + window.innerHeight < view.offsetTop + padNat) { const y = window.scrollY; view.style.minHeight = ''; window.scrollTo(0, y); }
+  }, { passive: true });
 
   /* ---------- Laufende Anzeige ---------- */
   function tripInfo() {
@@ -822,31 +864,36 @@
   };
 
   /* ---------- Modal ---------- */
+  let keepTop = null;
   function openModal(html) {
     const sh = $('#sheet');
     openedFlag = true;
     sh.innerHTML = '<div class="grab"></div>' + html;
     sh.style.transition = ''; sh.style.transform = '';
     $('#modal').classList.remove('hidden'); $('#modal').style.background = '';
-    sh.scrollTop = 0;
+    sh.scrollTop = keepTop != null ? keepTop : 0;   // aufgefrischtes Fenster behält seine Position
+    keepTop = null;
   }
   function closeModal() { $('#modal').classList.add('hidden'); $('#sheet').style.transform = ''; backStack.length = 0; curFn = null; curRe = null; }
   /* ---------- Zurück zum vorherigen Fenster ---------- */
-  let curRe = null, curFn = null, openedFlag = false, restoring = false;
+  let curRe = null, curFn = null, openedFlag = false, restoring = false, restoreTop = null;
   const backStack = [];
   function regModal(fn) {
     const w = function (...args) {
       const wasOpen = !$('#modal').classList.contains('hidden');
-      const prevRe = curRe, prevFn = curFn;
+      const prevRe = curRe, prevFn = curFn, prevTop = $('#sheet').scrollTop;
+      if (wasOpen && prevFn === fn && !restoring) keepTop = prevTop;
+      if (restoring && restoreTop != null) { keepTop = restoreTop; }
       openedFlag = false;
       const r = fn.apply(this, args);
+      keepTop = null;
       if (openedFlag) {
         if (!restoring) {
           if (!wasOpen) backStack.length = 0;
           else {
             let k = -1; backStack.forEach((x, i) => { if (x.fn === fn) k = i; });
             if (k >= 0) backStack.length = k;   // Fenster liegt schon darunter: dorthin zurück statt neu stapeln
-            else if (prevFn && prevFn !== fn && prevRe) backStack.push({ fn: prevFn, re: prevRe });
+            else if (prevFn && prevFn !== fn && prevRe) backStack.push({ fn: prevFn, re: prevRe, top: prevTop });
           }
         }
         curFn = fn; curRe = () => w(...args);
@@ -857,7 +904,7 @@
   }
   // vom Spieler geschlossen (Wischen, daneben tippen, ✕): zurück zum vorherigen Fenster, sonst zu
   function dismissModal() {
-    if (backStack.length) { const re = backStack.pop().re; restoring = true; try { re(); } finally { restoring = false; } $('#modal').style.background = ''; return; }
+    if (backStack.length) { const b = backStack.pop(); restoring = true; restoreTop = b.top; try { b.re(); } finally { restoring = false; restoreTop = null; } $('#modal').style.background = ''; return; }
     closeModal();
   }
   // Fenster durch Herunterziehen schließen
@@ -1476,7 +1523,7 @@
         G.bump(); break;
       }
       case 'mastery': masteryModal(); break;
-      case 'goverw': tab = 'verwaltung'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'buch')); window.scrollTo(0, 0); render(true); break;
+      case 'goverw': tab = 'verwaltung'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'buch')); window.scrollTo(0, 0); view.style.minHeight = ''; render('top'); break;
       case 'lmove': lagerModal(d.id, d.dir); break;
       case 'lgo': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = d.dir === 'store' ? G.startLager([[d.id, n]], [], d.who) : G.startLager([], [[d.id, n]], d.who); closeModal(); toastR(r, d.who === 'am' ? '👑 Auftragsmeister geht zum Lagerhaus' : '🚶 Du gehst zum Lagerhaus'); break; }
       case 'amstore': s.amStore = !s.amStore; G.bump(); break;
@@ -1534,10 +1581,10 @@
       case 'gpick': if (GP_SELL) { const r = G.setSell(d.id); closeModal(); toastR(r, '💰 Wird jetzt laufend hergestellt und verkauft'); } else goalAmountModal(d.id); break;
       case 'sellset': goalPickModal(false, true); break;
       case 'selldel': G.setSell(null); break;
-      case 'markview': s.ui = s.ui || { open: {} }; s.ui.markView = !s.ui.markView; window.scrollTo(0, 0); render(true); break;
+      case 'markview': s.ui = s.ui || { open: {} }; s.ui.markView = !s.ui.markView; window.scrollTo(0, 0); view.style.minHeight = ''; render('top'); break;
       case 'mark': { s.ui = s.ui || { open: {} }; const m = s.ui.marks = s.ui.marks || []; const i = m.indexOf(d.key); if (i >= 0) m.splice(i, 1); else { m.push(d.key); toast('⭐ Auf die Merkliste gesetzt (Platz ' + m.length + ')'); } render(true); break; }
       case 'mup': case 'mdown': { const m = s.ui.marks, i = m.indexOf(d.key), j = d.a === 'mup' ? i - 1 : i + 1; if (i < 0 || j < 0 || j >= m.length) return; [m[i], m[j]] = [m[j], m[i]]; render(true); break; }
-      case 'onlybuy': s.ui = s.ui || { open: {} }; s.ui.onlyBuy = !s.ui.onlyBuy; window.scrollTo(0, 0); render(true); break;
+      case 'onlybuy': s.ui = s.ui || { open: {} }; s.ui.onlyBuy = !s.ui.onlyBuy; window.scrollTo(0, 0); view.style.minHeight = ''; render('top'); break;
       case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
       case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r === 'wait') { closeModal(); toast('⏳ Auf die Warteliste gesetzt'); } else if (r) toast(esc(r), 'warn'); else closeModal(); break; }
@@ -1601,8 +1648,8 @@
   document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
-    window.scrollTo(0, 0);
-    render(true);
+    window.scrollTo(0, 0); view.style.minHeight = '';
+    render('top');
   }));
 
   /* ---------- Start & Schleife ---------- */
