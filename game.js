@@ -32,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.7';
+  const VERSION = '1.6.8';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -1167,13 +1167,16 @@ const G = (() => {
       assignTo(best, actOf(id));
       return true;
     };
+    // Reihenfolge: 📋 Aufträge → 💍 Schleifen → 📦 Lagervorrat → 💰 Herstellen & verkaufen
+    const isOrdNd = nd => nd.goal >= 0 && S.goals[nd.goal] && isOrder(S.goals[nd.goal]);
+    const runPasses = list => {
     // a) im eigenen Einsatzbereich: jeder Auftrag einen Gehilfen, nach Priorität
-    needs.forEach(nd => nd.tasks.forEach(id => { if (!count[id] && free.length) take(id, free.filter(h => areaOk(h, nd))); }));
+    list.forEach(nd => nd.tasks.forEach(id => { if (!count[id] && free.length) take(id, free.filter(h => areaOk(h, nd))); }));
     // b) im eigenen Bereich verstärken (ab 10 Stück pro Kopf)
     let guard = 0;
     while (free.length && guard++ < 20) {
       let done = false;
-      for (const nd of needs) {
+      for (const nd of list) {
         for (const id of nd.tasks) if (nd.D[id] / ((count[id] || 0) + 1) >= 10 && take(id, free.filter(h => areaOk(h, nd)))) { done = true; break; }
         if (done) break;
       }
@@ -1185,21 +1188,35 @@ const G = (() => {
       const cats = ['abbau', 'schmelzen', 'schmieden', 'schleifen'].filter(c => !h.fach || h.fach === 'all' || h.fach === c).sort((a, b) => lvlIn(h, b) - lvlIn(h, a));
       for (const c of cats) {
         let found = null;
-        for (const nd of needs) { found = nd.tasks.find(id => CAT[actOf(id).type] === c && !count[id]); if (found) break; }
-        if (!found) for (const nd of needs) { found = nd.tasks.find(id => CAT[actOf(id).type] === c && nd.D[id] / ((count[id] || 0) + 1) >= 10); if (found) break; }
+        for (const nd of list) { found = nd.tasks.find(id => CAT[actOf(id).type] === c && !count[id]); if (found) break; }
+        if (!found) for (const nd of list) { found = nd.tasks.find(id => CAT[actOf(id).type] === c && nd.D[id] / ((count[id] || 0) + 1) >= 10); if (found) break; }
         if (found && take(found, [h])) return;
       }
     });
+    };
+    runPasses(needs.filter(isOrdNd));
+    // 💍 Schleifen lassen: pro Rohstein in der Truhe höchstens ein Gehilfe
+    let cutN = 0;
+    if (S.autoCut) {
+      const busy = {};
+      managed.forEach(x => { if (!free.includes(x) && x.act && x.act.type === 'cut') { busy[x.act.i] = (busy[x.act.i] || 0) + 1; cutN++; } });
+      free.slice().forEach(h => {
+        if (h.fach && h.fach !== 'all' && h.fach !== 'schleifen') return;
+        if (h.einsatz && h.einsatz !== 'alles' && h.einsatz !== 'lager') return;
+        const g = FINDS.filter(f => f.kind === 'gem' && S.cutSel && S.cutSel[f.id] && (S.truhe[f.id] || 0) > (busy[+f.id.slice(1)] || 0) && !actReq({ type: 'cut', i: +f.id.slice(1) })).pop();
+        if (!g) return;
+        const i = +g.id.slice(1);
+        busy[i] = (busy[i] || 0) + 1; cutN++;
+        free.splice(free.indexOf(h), 1);
+        assignTo(h, { type: 'cut', i }); h.wait = false;
+      });
+      const any = FINDS.some(f => f.kind === 'gem' && S.cutSel && S.cutSel[f.id] && (S.truhe[f.id] || 0) > 0);
+      S.cutInfo = cutN ? 'in Arbeit (' + cutN + (cutN === 1 ? ' Gehilfe)' : ' Gehilfen)') : !any ? 'keine ausgewählten Rohsteine in der Truhe' : managed.length ? 'wartet – Aufträge haben Vorrang' : 'wartet – kein Gehilfe mit Einsatzbereich';
+    } else S.cutInfo = '';
+    runPasses(needs.filter(nd => !isOrdNd(nd)));
     // d) Rest: nur wenn gar nichts zu tun ist, baut ein Hauer/Springer das beste Erz ab – sonst warten (Platz sparen)
     free.forEach(h => {
       const canMine = !h.fach || h.fach === 'all' || h.fach === 'abbau';
-      // 💍 Schleifen lassen: wer nichts zu tun hat, schleift ausgewählte Rohsteine aus der Truhe
-      const canCut = !h.fach || h.fach === 'all' || h.fach === 'schleifen';
-      if (S.autoCut && canCut) {
-        const busy = {}; managed.forEach(x => { if (x !== h && x.act && x.act.type === 'cut') busy[x.act.i] = (busy[x.act.i] || 0) + 1; });
-        const g = FINDS.filter(f => f.kind === 'gem' && S.cutSel && S.cutSel[f.id] && (S.truhe[f.id] || 0) > (busy[+f.id.slice(1)] || 0) && !actReq({ type: 'cut', i: +f.id.slice(1) })).pop();
-        if (g) { assignTo(h, { type: 'cut', i: +g.id.slice(1) }); h.wait = false; return; }
-      }
       if (!needs.length && canMine && S.autoBest && used < cap - buffer) { assignTo(h, { type: 'mine', i: bestOre() }); return; }
       h.waitWhy = needs.length ? (tight ? 'wartet – Rucksack fast voll' : 'wartet auf Material') : 'wartet – nichts zu tun';
       if (h.act) { h.act = null; h.prog = 0; bump(); }

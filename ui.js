@@ -606,6 +606,7 @@
       case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · Fach ' + FACH[sl.fach][1] : '') : ''; }
       case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
+      case 'cutinfo': return s.cutInfo || '';
       case 'sellinfo': return s.sellGoal ? s.sellGoal.info || '' : '';
       case 'have': return '× ' + fmt(s.inv[b] || 0);
       case 'pact': return actText(s.slots[0].act, true);
@@ -1040,7 +1041,7 @@
     let h = `<h2>📦 Lagerverwalter</h2><div class="card">
       <div class="muted small" data-k="amtrip" style="margin-bottom:4px;color:var(--gold)"></div>
       <div class="small mgrinfo" data-k="mgrinfo"></div>
-      <div class="muted small" style="margin-bottom:6px">Gehilfen mit Einsatzbereich (${managed} von ${s.slots.length - 1}) teilt er selbst ein: erst 📋 Aufträge, dann 📦 Lagervorrat, jeweils von oben nach unten. Er baut im richtigen Verhältnis ab, nur so viel wie passt, und nimmt höheren Zielen nichts weg. Zutaten aktiver Ziele werden nicht verkauft.${G.researched('auftragsmeister') ? ' 👑 Der Auftragsmeister gibt fertige Aufträge selbst ab' + (G.hallLv('lager') ? ' und holt Benötigtes aus dem Lagerhaus.' : '.') : ' Fertige Aufträge gibst du selbst ab.'}</div>`;
+      <div class="muted small" style="margin-bottom:6px">Gehilfen mit Einsatzbereich (${managed} von ${s.slots.length - 1}) teilt er selbst ein: erst 📋 Aufträge, dann 💍 Schleifen, dann 📦 Lagervorrat, dann 💰 Herstellen &amp; verkaufen – jeweils von oben nach unten. Er baut im richtigen Verhältnis ab, nur so viel wie passt, und nimmt höheren Zielen nichts weg. Zutaten aktiver Ziele werden nicht verkauft.${G.researched('auftragsmeister') ? ' 👑 Der Auftragsmeister gibt fertige Aufträge selbst ab' + (G.hallLv('lager') ? ' und holt Benötigtes aus dem Lagerhaus.' : '.') : ' Fertige Aufträge gibst du selbst ab.'}</div>`;
     const wS = G.waitSlots(), wN = G.waitCount();
     h += `<h3 style="margin:12px 0 4px">📋 Aufträge <span class="muted small">(einmalig · ${oN}/${oMax} Plätze${wS ? ' · Warteliste ' + wN + '/' + wS : ''})</span>${oN >= oMax ? ' <span class="voll small">voll</span>' : ''}</h3>`;
     let n = 0;
@@ -1059,7 +1060,8 @@
     if (!n) h += `<div class="muted small">Kein Vorrat festgelegt.</div>`;
     h += `<div class="row" style="gap:8px;margin-top:8px">${sN < sMax ? `<button class="btn tiny" data-a="gnew">+ Vorrat</button>` : `<span class="voll small">Vorrat voll – mehr Plätze mit dem Lagerbuch.</span>`}</div>`;
     h += `<div class="row" style="margin:16px 0 4px;align-items:center"><h3 class="grow" style="margin:0">💍 Schleifen lassen</h3><button class="btn tiny ${s.autoCut ? 'gold' : 'ghost'}" data-a="autocut">${s.autoCut ? 'An' : 'Aus'}</button></div>
-      <div class="muted small">Gehilfen, die nichts zu tun haben, schleifen die ausgewählten Rohsteine aus der Truhe – den höchsten zuerst.</div><div class="btns" style="margin-top:6px">`;
+      <div class="muted small oneline" data-k="cutinfo"></div>
+      <div class="muted small">Kommt direkt nach den Aufträgen: Gehilfen schleifen die ausgewählten Rohsteine aus der Truhe – den höchsten zuerst, höchstens einer pro Stein.</div><div class="btns" style="margin-top:6px">`;
     const gems = G.FINDS.filter(f => f.kind === 'gem' && s.seen[f.id] != null);
     if (!gems.length) h += `<span class="muted small">Noch keine Rohsteine gefunden.</span>`;
     gems.forEach(f => { const on = !!(s.cutSel && s.cutSel[f.id]); h += `<button class="lock ${on ? 'on okbox' : ''}" data-a="cutsel" data-id="${f.id}">${on ? '✓ ' : ''}${esc(f.n)} <span class="muted small">${fmt(s.truhe[f.id] || 0)}</span></button>`; });
