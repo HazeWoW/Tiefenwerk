@@ -20,6 +20,7 @@ const DEFAULTS = {
   wegHalle: 300,     // Gang zur Zwergenhalle (Bauplatz) und zurück
   wegLager: 120,     // Gang zum Lagerhaus und zurück
   wegProSohle: 30,
+  schleifEPBedarf: 0.05, // Schleifen braucht nur diesen Anteil der EP (Rohsteine sind selten); Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP
   wochenStunden: 15, // Großauftrag: so viele Stunden Produktion (nach gemessener Leistung)
   tagMinMin: 20, tagMinMax: 30, // Tagesauftrag: Minuten Produktion
   tagEPMin: 5, tagEPMax: 10,    // Tagesauftrag: EP-Faktor (zufällig dazwischen)   // zusätzliche Sekunden pro tieferer Sohle (Lagerhaus: zwei Drittel davon)
@@ -29,7 +30,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.4';
+  const VERSION = '1.6.5';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -141,6 +142,19 @@ const G = (() => {
   const BAR_ALLOY = { 2: ['o0', 1], 4: ['b1', 1], 5: ['b0', 1], 6: ['b2', 1], 7: ['b4', 1], 8: ['b5', 1], 9: ['b6', 1] };
   const WARE_PART = { 2: ['w0', 2], 4: ['w1', 1], 5: ['w0', 3], 6: ['w4', 1], 7: ['w2', 2], 8: ['w5', 1], 9: ['w6', 1] };
 
+  /* ---------- Gesamtbonus je Stufe (Anzeige) ---------- */
+  const pc = v => (Math.round(v * 10) / 10).toString().replace('.', ',') + ' %';
+  const TOT = {
+    schleifstein: l => '+' + pc(l) + ' Tempo', hufeisen: l => '+' + pc(0.5 * l) + ' doppelte Ausbeute', lupe: l => '+' + pc(3 * l) + ' Fundchance',
+    schatzkarte: l => 'seltene Funde ×' + Math.pow(33, 0.5 - Math.max(0.2, 0.5 - 0.02 * l)).toFixed(2).replace('.', ','),
+    taschen: l => '+' + 2 * l + ' Plätze', grubenkarte: l => '+' + pc(l) + ' alle EP', ahnenrune: l => '+' + fmtH(0.25 * l) + ' Offline',
+    blasebalg: l => '+' + pc(2 * l) + ' Schmelztempo', schaufel: l => pc(Math.min(90, 4 * l)) + ' keine Kohle', zange: l => '+' + pc(2 * l) + ' Schmiedetempo',
+    schmiere: l => '+' + pc(3 * l) + ' Transport', waage: l => '+' + pc(l) + ' Preise', zunft: l => '+' + pc(5 * l) + ' Auftragsbelohnung', bier: l => '+' + pc(2 * l) + ' Gehilfen-Tempo',
+  };
+  const TOT_ADV = {
+    handelswege: l => '+' + pc(10 * l) + ' Wegtempo', metallurgie: l => '+' + pc(10 * l) + ' keine Kohle', edelsteinkunde: l => '+' + pc(10 * l) + ' Fundchance',
+    ausbilder: l => '+' + pc(10 * l) + ' Gehilfen-EP', tiefenkunde: l => '+' + pc(l) + ' Tempo pro Sohle', lagerkunde: l => '+' + pc(20 * l) + ' Lagerplatz',
+  };
   /* ---------- Kleine Verbesserungen (je 10 Stufen) ---------- */
   const SMALL = [
     { key: 'schleifstein', sec: 'werkzeug', n: 'Schleifstein', d: 'Spitzhacke +1 % Tempo', g: 100, mat: 'o1', mn: 10 },
@@ -236,8 +250,8 @@ const G = (() => {
   }
 
   /* ---------- Stufen ---------- */
-  function levelOf(xp) {
-    const f = set('epBedarf');
+  function levelOf(xp, skill) {
+    const f = set('epBedarf') * (skill === 'schleifen' ? Math.max(0.001, set('schleifEPBedarf')) : 1);
     const x = xp / f;
     let lo = 1, hi = 99;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (XP_TABLE[mid] <= x) lo = mid; else hi = mid - 1; }
@@ -249,7 +263,7 @@ const G = (() => {
     while (extra >= need && m < 100000) { extra -= need; m++; need = MASTER_BASE * Math.pow(MASTER_GROW, m); }
     return { lvl: 99, m, cur: 0, next: 0, into: extra * f, need: need * f, pct: extra / need };
   }
-  const sk = id => levelOf(S.xp[id]);
+  const sk = id => levelOf(S.xp[id], id);
   function reqMet(skill, lvl, m) {
     const L = sk(skill);
     if (L.lvl < lvl) return false;
@@ -414,7 +428,7 @@ const G = (() => {
   function helperXp(sl, idx, cat, amt) {
     if (!sl.hx) sl.hx = { abbau: 0, schmelzen: 0, schmieden: 0 };
     const before = hLevel(sl.hx[cat] || 0).L;
-    sl.hx[cat] = (sl.hx[cat] || 0) + amt * set('gehilfenEP') * (1 + 0.1 * advLv('ausbilder'));
+    sl.hx[cat] = (sl.hx[cat] || 0) + amt * set('gehilfenEP') * (1 + 0.1 * advLv('ausbilder')) * (cat === 'schleifen' ? 1 / Math.max(0.001, set('schleifEPBedarf')) : 1);
     const after = hLevel(sl.hx[cat]).L;
     if (after !== before) { bump(); if (!REC) hooks.helperUp(sl, cat, after, hRank(after) !== hRank(before) ? hRank(after) : ''); }
   }
@@ -1135,6 +1149,13 @@ const G = (() => {
     // d) Rest: nur wenn gar nichts zu tun ist, baut ein Hauer/Springer das beste Erz ab – sonst warten (Platz sparen)
     free.forEach(h => {
       const canMine = !h.fach || h.fach === 'all' || h.fach === 'abbau';
+      // 💍 Schleifen lassen: wer nichts zu tun hat, schleift ausgewählte Rohsteine aus der Truhe
+      const canCut = !h.fach || h.fach === 'all' || h.fach === 'schleifen';
+      if (S.autoCut && canCut) {
+        const busy = {}; managed.forEach(x => { if (x !== h && x.act && x.act.type === 'cut') busy[x.act.i] = (busy[x.act.i] || 0) + 1; });
+        const g = FINDS.filter(f => f.kind === 'gem' && S.cutSel && S.cutSel[f.id] && (S.truhe[f.id] || 0) > (busy[+f.id.slice(1)] || 0) && !actReq({ type: 'cut', i: +f.id.slice(1) })).pop();
+        if (g) { assignTo(h, { type: 'cut', i: +g.id.slice(1) }); h.wait = false; return; }
+      }
       if (!needs.length && canMine && S.autoBest && used < cap - buffer) { assignTo(h, { type: 'mine', i: bestOre() }); return; }
       h.waitWhy = needs.length ? (tight ? 'wartet – Rucksack fast voll' : 'wartet auf Material') : 'wartet – nichts zu tun';
       if (h.act) { h.act = null; h.prog = 0; bump(); }
@@ -1484,7 +1505,8 @@ const G = (() => {
     ADV.forEach(a => {
       const key = 'res_adv_' + a.key, lv = advLv(a.key);
       const running = S.research.run.some(c => c.key === 'adv_' + a.key) || !!S.pendBuy[key];
-      add({ sec: 'forschung', key, title: '📚 ' + a.n, cur: 'Stufe ' + lv + ' · Dauer ' + fmtTime(a.dur * Math.pow(1.5, lv) / set('tempo')), next: 'Stufe ' + (lv + 1), eff: a.d, d: a.d,
+      const T = TOT_ADV[a.key];
+      add({ sec: 'forschung', key, title: '📚 ' + a.n, cur: 'Stufe ' + lv + (T ? ' · gesamt ' + T(lv) : '') + ' · Dauer ' + fmtTime(a.dur * Math.pow(1.5, lv) / set('tempo')), next: 'Stufe ' + (lv + 1) + (T ? ' · ' + T(lv + 1) : ''), eff: a.d, d: a.d,
         price: cost(a.g * Math.pow(2.5, lv)), req: hallLv('bibliothek') ? '' : 'Bibliothek (Zwergenhalle)', mats: a.mats.map(([id, n]) => M(id, n * (1 + 0.5 * lv))),
         research: true, adv: a.key, running: S.research.run.some(c => c.key === 'adv_' + a.key), busy: resBusy() && !running });
     });
@@ -1541,7 +1563,8 @@ const G = (() => {
     SMALL.forEach(x => {
       if (x.key === 'handschuhe') return; // jetzt Teil der Ausrüstung
       const lv = u[x.key] || 0;
-      add({ sec: x.sec, key: x.key, title: x.n, cur: 'Stufe ' + lv, next: 'Stufe ' + (lv + 1), eff: x.d, small: true, d: x.d,
+      const T = TOT[x.key];
+      add({ sec: x.sec, key: x.key, title: x.n, cur: 'Stufe ' + lv + (T ? ' · gesamt ' + T(lv) : ''), next: 'Stufe ' + (lv + 1) + (T ? ' · ' + T(lv + 1) : ''), eff: x.d, small: true, d: x.d,
         price: cost(x.g * Math.pow(2.3, lv)), req: '', mats: [M(x.mat, x.mn * (lv < 10 ? Math.pow(1.7, lv) : Math.pow(1.7, 9) * (1 + 0.1 * (lv - 9))))] });
     });
     const order = {}; SECTIONS.forEach((x, i) => order[x[0]] = i);
@@ -1717,7 +1740,7 @@ const G = (() => {
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0, auftragsbuch: 0, truhe: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
       trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {}, run: [], lv: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
-      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, sellGoal: null, work: { done: 0, t: 0, rate: 0 }, chainBy: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
+      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, sellGoal: null, autoCut: false, cutSel: {}, work: { done: 0, t: 0, rate: 0 }, chainBy: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
       equip: Object.fromEntries(EQ_SLOTS.map(x => [x[0], { t: -1, gems: [] }])),
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };

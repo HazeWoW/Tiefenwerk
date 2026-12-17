@@ -466,6 +466,7 @@
     fundFaktor: ['Fundchance', 'Faktor für Edelsteine & Fossilien.'],
     offlineBasisH: ['Offline-Grenze (Std)', 'Grundwert ohne Nachtschicht-Verbesserung.'],
     gehilfenEP: ['Gehilfen-EP-Faktor', 'Wie schnell Gehilfen ihre eigenen Stufen steigern. 2 = doppelt so schnell.'],
+    schleifEPBedarf: ['EP-Bedarf Schleifen', 'Anteil der normalen EP, die Schleifen pro Stufe braucht (0,05 = ein Zwanzigstel). Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP.'],
     wochenStunden: ['Großauftrag (Std)', 'So viele Stunden Produktion soll ein Großauftrag dauern – nach deiner gemessenen Leistung (alle Zwerge zusammen).'],
     tagMinMin: ['Tagesauftrag min. (Min)', 'Kleinste Dauer eines Tagesauftrags in Minuten Produktion.'],
     tagMinMax: ['Tagesauftrag max. (Min)', 'Größte Dauer eines Tagesauftrags in Minuten Produktion.'],
@@ -1018,6 +1019,12 @@
     s.goals.forEach((g, k) => { if (!G.isOrder(g)) h += goalRow(g, k, ++n); });
     if (!n) h += `<div class="muted small">Kein Vorrat festgelegt.</div>`;
     h += `<div class="row" style="gap:8px;margin-top:8px">${sN < sMax ? `<button class="btn tiny" data-a="gnew">+ Vorrat</button>` : `<span class="voll small">Vorrat voll – mehr Plätze mit dem Lagerbuch.</span>`}</div>`;
+    h += `<div class="row" style="margin:16px 0 4px;align-items:center"><h3 class="grow" style="margin:0">💍 Schleifen lassen</h3><button class="btn tiny ${s.autoCut ? 'gold' : 'ghost'}" data-a="autocut">${s.autoCut ? 'An' : 'Aus'}</button></div>
+      <div class="muted small">Gehilfen, die nichts zu tun haben, schleifen die ausgewählten Rohsteine aus der Truhe – den höchsten zuerst.</div><div class="btns" style="margin-top:6px">`;
+    const gems = G.FINDS.filter(f => f.kind === 'gem' && s.seen[f.id] != null);
+    if (!gems.length) h += `<span class="muted small">Noch keine Rohsteine gefunden.</span>`;
+    gems.forEach(f => { const on = !!(s.cutSel && s.cutSel[f.id]); h += `<button class="lock ${on ? 'on okbox' : ''}" data-a="cutsel" data-id="${f.id}">${on ? '✓ ' : ''}${esc(f.n)} <span class="muted small">${fmt(s.truhe[f.id] || 0)}</span></button>`; });
+    h += `</div>`;
     h += `<h3 style="margin:16px 0 4px">💰 Herstellen &amp; verkaufen <span class="muted small">(laufend · 1 Platz)</span></h3>`;
     if (s.sellGoal) {
       const it = G.item(s.sellGoal.id);
@@ -1418,6 +1425,8 @@
       case 'gpick': if (GP_SELL) { const r = G.setSell(d.id); closeModal(); toastR(r, '💰 Wird jetzt laufend hergestellt und verkauft'); } else goalAmountModal(d.id); break;
       case 'sellset': goalPickModal(false, true); break;
       case 'selldel': G.setSell(null); break;
+      case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
+      case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r === 'wait') { closeModal(); toast('⏳ Auf die Warteliste gesetzt'); } else if (r) toast(esc(r), 'warn'); else closeModal(); break; }
       case 'onew': goalPickModal(true); break;
       case 'gdel': s.goals.splice(+d.g, 1); G.bump(); break;
