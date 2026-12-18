@@ -618,10 +618,11 @@
     const sl = S().slots[i];
     if (!sl) return '';
     if (i === 0 && S().trip) { const t = tripInfo(); return (t.back ? '🚶 Auf dem Rückweg' : '🚶 Unterwegs ' + DEST[S().trip.dest]) + ' · noch ' + G.fmtTime(t.left); }
-    if (sl.block) return '⚠️ ' + sl.block;
+    if (sl.block) return (i === 0 && S().jumping ? '🍺 Springer · ' : '') + '⚠️ ' + sl.block;
+    if (!sl.act) return '';
     const d = G.duration(sl.act, i);
     const per = d < 1 ? (1 / d).toFixed(1).replace('.', ',') + ' pro Sekunde' : 'alle ' + d.toFixed(1).replace('.', ',') + ' s';
-    return per;
+    return (i === 0 && S().jumping ? '🍺 Springer · ' : '') + per;
   }
   function sellValue() {
     const s = S(); let g = 0;
@@ -688,6 +689,7 @@
       case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
       case 'cutinfo': return s.cutInfo || '';
+      case 'tavinfo': return s.tavInfo || '';
       case 'sellinfo': return s.sellGoal ? s.sellGoal.info || '' : '';
       case 'have': return '× ' + fmt(s.inv[b] || 0);
       case 'pact': return actText(s.slots[0].act, true);
@@ -1161,6 +1163,10 @@
     const wS = G.waitSlots(), wN = G.waitCount();
     h += `<h3 style="margin:12px 0 4px">📋 Aufträge <span class="muted small">(einmalig · ${oN}/${oMax} Plätze${wS ? ' · Warteliste ' + wN + '/' + wS : ''})</span>${oN >= oMax ? ' <span class="voll small">voll</span>' : ''}</h3>`;
     let n = 0;
+    const ta = s.tav && s.tav.active;
+    if (ta) h += `<div class="item" style="display:block"><div class="row"><span class="qn">🍺</span>${dot(G.item(G.P(ta.type) + ta.i))}<div class="grow">${esc(tavName(ta))} <span class="oldtag">Taverne</span>
+        <div class="muted small oneline" data-k="tavinfo"></div></div><span class="num muted small" data-k="tav"></span></div>
+        <div class="bar small" style="margin-top:6px"><div class="fill" data-p="tav"></div></div></div>`;
     s.goals.forEach((g, k) => { if (G.isOrder(g) && !g.ready && !g.wait) h += goalRow(g, k, ++n); });
     if (!n) h += `<div class="muted small">Keine offenen Aufträge.</div>`;
     s.goals.forEach((g, k) => { if (g.wait) h += goalRow(g, k, 0); });
@@ -1275,7 +1281,8 @@
   }
   function tavCard() {
     const s = S(), a = s.tav.active;
-    let h = `<div class="card"><b>🍺 Taverne</b><div class="muted small" style="margin:2px 0 6px">Neue Angebote jede volle Stunde. Du und deine Gehilfen zählen mit.</div>`;
+    let h = `<div class="card"><b>🍺 Taverne</b><div class="muted small" style="margin:2px 0 6px">Neue Angebote jede volle Stunde. Du und deine Gehilfen zählen mit.${G.researched('lagerverwalter') ? ' Eine angenommene Aufgabe kommt beim Lagerverwalter ganz nach oben.' : ''}</div>
+      <button class="btn tiny ${s.tavJump ? 'gold' : 'ghost'}" style="margin-bottom:8px" data-a="tavjump">🧔 Selbst als Springer mitmachen: ${s.tavJump ? 'An' : 'Aus'}</button>`;
     if (a) h += `<div class="order"><b>${fmt(a.n)}× ${esc(tavName(a))}</b> in ${a.mins} min<div class="muted small">+${fmt(a.xp)} EP ${skillName(a.skill)} · <span data-k="tav"></span></div><div class="bar small" style="margin-top:4px"><div class="fill" data-p="tav"></div></div></div>`;
     (s.tav.offers || []).forEach((o, k) => {
       h += `<div class="item">${dot(G.item(G.P(o.type) + o.i))}<div class="grow">${fmt(o.n)}× ${esc(tavName(o))} in ${o.mins} min<div class="muted small">+${fmt(o.xp)} EP ${skillName(o.skill)}</div></div>
@@ -1587,6 +1594,7 @@
       case 'mark': { s.ui = s.ui || { open: {} }; const m = s.ui.marks = s.ui.marks || []; const i = m.indexOf(d.key); if (i >= 0) m.splice(i, 1); else { m.push(d.key); toast('⭐ Auf die Merkliste gesetzt (Platz ' + m.length + ')'); } render(true); break; }
       case 'mup': case 'mdown': { const m = s.ui.marks, i = m.indexOf(d.key), j = d.a === 'mup' ? i - 1 : i + 1; if (i < 0 || j < 0 || j >= m.length) return; [m[i], m[j]] = [m[j], m[i]]; render(true); break; }
       case 'onlybuy': s.ui = s.ui || { open: {} }; s.ui.onlyBuy = !s.ui.onlyBuy; window.scrollTo(0, 0); view.style.minHeight = ''; render('top'); break;
+      case 'tavjump': s.tavJump = !s.tavJump; G.bump(); break;
       case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
       case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r === 'wait') { closeModal(); toast('⏳ Auf die Warteliste gesetzt'); } else if (r) toast(esc(r), 'warn'); else closeModal(); break; }

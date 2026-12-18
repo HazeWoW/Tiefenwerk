@@ -32,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.13';
+  const VERSION = '1.6.14';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -603,7 +603,7 @@ const G = (() => {
       if (res) { sl.block = res; sl.prog = d; return; }
       sl.prog -= d;
       if (idx === 0 && qActive()) qCur().cnt++;
-      if (idx > 0) sl.fin = true;
+      sl.fin = true;
       S.work.done += duration(sl.act, 0);
     }
     sl.block = '';
@@ -746,7 +746,7 @@ const G = (() => {
     return out;
   }
   const stockCount = () => S.goals.filter(g => !isOrder(g)).length;
-  const qActive = () => researched('schichtplan') && S.queue.length > 0;
+  const qActive = () => researched('schichtplan') && S.queue.length > 0 && !S.jumping;   // pausiert, solange du als Springer hilfst
   function qCur() { if (S.qIdx >= S.queue.length) S.qIdx = Math.max(0, S.queue.length - 1); return S.queue[S.qIdx]; }
   function qSync() {
     if (!qActive() || S.qDone) return;
@@ -1073,11 +1073,15 @@ const G = (() => {
     if (!researched('lagerverwalter')) { S.chainRes = null; return; }
     if (S.goals.some(g => g.src)) cleanGoals();
     const managed = S.slots.filter((sl, i) => i > 0 && sl.managed);
-    const urgent = managed.some(h => h.fin || h.block || !h.act);
+    const tavA = S.tav && S.tav.active, jumpOn = !!(tavA && S.tavJump);
+    if (!jumpOn && S.jumping) endJump();
+    const urgent = managed.some(h => h.fin || h.block || !h.act) || (jumpOn && (!S.jumping || S.slots[0].fin || S.slots[0].block));
     mgrT += dt; if (mgrT < 1 && !urgent) return; mgrT = 0;
     // 1. Bedarf aus der Liste
     const needs = [];
     const nf = Math.min(1, Math.max(0, set('nachfuell')));
+    // 🍺 Taverne-Aufgabe: ganz oben, zählt neu Hergestelltes (nicht den Bestand), belegt keinen Platz
+    if (tavA && tavA.cnt < tavA.n) needs.push({ id: P(tavA.type) + tavA.i, q: tavA.n - tavA.cnt, goal: -2, area: 'any' });
     // 📋 Aufträge zuerst: fertige verschwinden aus der Liste (bleiben reserviert), einmalige eigene werden gelöscht
     S.goals.forEach(g => { if (g.wait && orderCount() < orderSlots()) { g.wait = false; bump(); } });
     let sh = goalShares();
@@ -1116,7 +1120,7 @@ const G = (() => {
     let curRoot = '';
     const addBy = (x, q) => { if (q <= 0 || !curRoot) return; const o = chainBy[x] = chainBy[x] || {}; o[curRoot] = (o[curRoot] || 0) + q; };
     needs.forEach(nd => {
-      curRoot = nd.goal === -1 ? '' : nd.id;
+      curRoot = nd.goal < 0 ? '' : nd.id;
       const before = Object.assign({}, alloc);
       const D = {}; let reason = '';
       const expand = (id, q, depth) => {
@@ -1175,7 +1179,7 @@ const G = (() => {
     // 4. Gehilfen zuteilen
     const lvlIn = (h, cat) => hLevel((h.hx && h.hx[cat]) || 0).L;
     const fits = (h, id) => hasFach(h, CAT[actOf(id).type]);
-    const areaOk = (h, nd) => !h.einsatz || h.einsatz === 'alles' || h.einsatz === nd.area;
+    const areaOk = (h, nd) => !h.einsatz || h.einsatz === 'alles' || nd.area === 'any' || h.einsatz === nd.area;
     const count = {}, free = [];
     managed.forEach(h => {
       const usesHeld = h.act && h.act.type !== 'mine' && Object.entries(item(P(h.act.type) + h.act.i).inp || {}).some(([x, q]) => (S.inv[x] || 0) - (held[x] || 0) < q);
@@ -1201,7 +1205,7 @@ const G = (() => {
       return true;
     };
     // Reihenfolge: 📋 Aufträge → 💍 Schleifen → 📦 Lagervorrat → 💰 Herstellen & verkaufen
-    const isOrdNd = nd => nd.goal >= 0 && S.goals[nd.goal] && isOrder(S.goals[nd.goal]);
+    const isOrdNd = nd => nd.goal === -2 || (nd.goal >= 0 && S.goals[nd.goal] && isOrder(S.goals[nd.goal]));
     const runPasses = list => {
     // a) im eigenen Einsatzbereich: jeder Auftrag einen Gehilfen, nach Priorität
     list.forEach(nd => nd.tasks.forEach(id => { if (!count[id] && free.length) take(id, free.filter(h => areaOk(h, nd))); }));
@@ -1266,6 +1270,25 @@ const G = (() => {
         g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && (tight || nd.spaceWait) ? 'wartet – kein Platz im Rucksack' + (S.goals.some(x => x.ready) ? ' (fertige Aufträge abgeben)' : '') : 'wartet – höheres Ziel hat Vorrang';
       }
     });
+    // 🧔 Springer: du hilfst bei der Taverne-Aufgabe und machst den Schritt, der gerade am meisten fehlt
+    const tn = needs.find(x => x.goal === -2);
+    if (tn) {
+      const n = managed.filter(h => h.act && tn.D[P(h.act.type) + h.act.i] > 0).length;
+      S.tavInfo = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe' : ' Gehilfen') + (jumpOn ? ' + du' : '') + ')' : jumpOn ? 'in Arbeit (du)' : !tn.tasks.length && tn.reason ? 'geht gerade nicht: ' + tn.reason : managed.length ? 'wartet auf Material' : 'wartet – kein Gehilfe mit Einsatzbereich';
+    } else S.tavInfo = '';
+    if (jumpOn && tn) {
+      const me = S.slots[0];
+      if (!S.jumping) { S.jumping = true; S.tavPrev = me.act ? { type: me.act.type, i: me.act.i } : null; me.fin = true; }
+      const cur = me.act && tn.D[P(me.act.type) + me.act.i] > 0 && tn.tasks.includes(P(me.act.type) + me.act.i) ? P(me.act.type) + me.act.i : null;
+      if (!(cur && me.prog > 0 && !me.block)) {
+        let pickId = tn.tasks.find(id => !count[id]);
+        if (!pickId && tn.tasks.length) pickId = tn.tasks.slice().sort((a, b) => tn.D[b] / ((count[b] || 0) + 1) - tn.D[a] / ((count[a] || 0) + 1))[0];
+        if (!pickId) pickId = tn.id;   // nichts möglich: am Ziel warten (zeigt, was fehlt)
+        const a = actOf(pickId);
+        if (!me.act || me.act.type !== a.type || me.act.i !== a.i) { me.act = { type: a.type, i: a.i }; me.prog = 0; me.block = ''; me.follow = false; bump(); }
+      }
+      me.fin = false;
+    }
     if (S.sellGoal) {
       const nd = needs.find(x => x.goal === -1);
       const n = nd ? managed.filter(h => { if (!h.act) return false; const id = P(h.act.type) + h.act.i; return nd.D[id] > 0 && !needs.some(o => o !== nd && o.D[id] > 0); }).length : 0;
@@ -1276,6 +1299,13 @@ const G = (() => {
   const fach2On = h => !!(h.fach2 && h.fach && h.fach !== 'all' && researched('zweitfach'));
   const hasFach = (h, c) => !h.fach || h.fach === 'all' || h.fach === c || (fach2On(h) && h.fach2 === c);
   function setSell(id) { if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter'; S.sellGoal = id ? { id } : null; bump(); return ''; }
+  // Springer beenden: zurück zur vorherigen Arbeit bzw. Schichtplan
+  function endJump() {
+    S.jumping = false;
+    const me = S.slots[0], p = S.tavPrev; S.tavPrev = null;
+    if (qActive() && !S.qDone) { qSync(); return; }
+    me.act = p ? { type: p.type, i: p.i } : null; me.prog = 0; me.block = ''; bump();
+  }
   function assignTo(h, a) {
     h.wait = false;
     if (h.act && h.act.type === a.type && h.act.i === a.i) return;
@@ -1857,7 +1887,7 @@ const G = (() => {
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0, auftragsbuch: 0, truhe: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
       trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {}, run: [], lv: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
-      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, sellGoal: null, amFetch: true, autoCut: false, cutSel: {}, work: { done: 0, t: 0, rate: 0 }, chainBy: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
+      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, sellGoal: null, amFetch: true, tavJump: false, jumping: false, tavPrev: null, autoCut: false, cutSel: {}, work: { done: 0, t: 0, rate: 0 }, chainBy: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
       equip: Object.fromEntries(EQ_SLOTS.map(x => [x[0], { t: -1, gems: [] }])),
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };
