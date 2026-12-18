@@ -484,6 +484,7 @@
     }
     const st = s.stats;
     return `<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn big" data-a="chains">🔗 Produktionsketten</button><button class="btn big" data-a="goverw">⚙️ Verwaltung</button></div>
+      <button class="btn gold big" style="margin-bottom:10px;width:100%" data-a="goahn">⚱️ Ahnenerbe${S().ahn.siegel ? ' · ' + S().ahn.siegel + ' Siegel' : ''}</button>
       <div class="card"><h3>📖 Sammelbuch</h3><div class="muted">${found} von ${total} entdeckt</div>
       <div class="bar" style="margin-top:8px"><div class="fill" style="width:${(found / total * 100).toFixed(1)}%"></div></div></div>
       ${body}
@@ -510,6 +511,9 @@
     schleifZeit: ['Schleifzeit Quarz (s)', 'Sekunden für den ersten Stein. Jeder höhere Stein dauert länger (siehe Anstieg).'],
     schleifAnstieg: ['Schleifzeit-Anstieg (×)', 'Faktor je höherem Stein. 1,28 = Herz des Berges dauert ca. 12 min.'],
     schleifEPBedarf: ['EP-Bedarf Schleifen', 'Anteil der normalen EP, die Schleifen pro Stufe braucht (0,05 = ein Zwanzigstel). Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP.'],
+    prestigeStufe: ['Prestige ab Bergbau', 'Ab dieser Bergbau-Stufe ist Prestige möglich (1 Siegel).'],
+    prestigeSchritt: ['Prestige: Stufen je Siegel', 'Je so viele weitere Bergbau-Stufen gibt es 1 Siegel mehr.'],
+    umschulVerlust: ['Umschulung: Verlust', 'Anteil der Siegel, der bei einer Umschulung verloren geht (0,25 = 25 %).'],
     wochenStunden: ['Großauftrag (Std)', 'So viele Stunden Produktion soll ein Großauftrag dauern – nach deiner gemessenen Leistung (alle Zwerge zusammen).'],
     tagMinMin: ['Tagesauftrag min. (Min)', 'Kleinste Dauer eines Tagesauftrags in Minuten Produktion.'],
     tagMinMax: ['Tagesauftrag max. (Min)', 'Größte Dauer eines Tagesauftrags in Minuten Produktion.'],
@@ -552,7 +556,53 @@
     return h;
   }
 
-  const VIEWS = { stollen: vStollen, rucksack: vRucksack, haendler: vHaendler, auftraege: vAuftraege, buch: vBuch, verwaltung: vVerwaltung, halle: vHalle };
+  // Knopf zweimal tippen zum Bestätigen
+  let armKey = '', armT = 0;
+  function confirm2(d) { const k = d.a + (d.key || ''); if (armKey === k && Date.now() - armT < 4000) { armKey = ''; return true; } armKey = k; armT = Date.now(); toast('Zum Bestätigen noch einmal tippen', 'warn'); return false; }
+  /* ---------- ⚱️ Ahnenerbe ---------- */
+  let PKEEP = [];
+  const PATH_N = { A: '⛏️ Pfad A – Der Schnelle Abstieg', B: '👑 Pfad B – Der Ahnenruhm', V: '🏛️ Vermächtnis', R: '🌱 Wurzel' };
+  function vAhnen() {
+    const s = S(), A = s.ahn, pt = G.ahnPoints();
+    let h = `<button class="btn ghost" style="margin-bottom:10px" data-a="gobuch">← Zurück zum Buch</button>
+      <div class="card"><h3>⚱️ Ahnenerbe</h3>
+      <div class="stat"><span>Ahnensiegel</span><b class="goldtxt">${A.siegel}</b></div>
+      <div class="stat"><span>Durchläufe</span><b>${A.runs}</b></div>
+      <div class="stat"><span>Ausgegeben</span><b>${G.spentAll()}</b></div>
+      <div class="muted small" style="margin-top:6px">Prestige ab Bergbau ${pt.need}: 1 Siegel, dann +1 je ${Math.max(1, G.set('prestigeSchritt') - G.tal('tiefeehre'))} weitere Stufen (Meisterstufen zählen mit). Zurückgesetzt wird alles außer Statistik, Sammelbuch, Wochenauswertung, Einstellungen, Talenten und geschützter Ausrüstung.</div>`;
+    if (pt.ok) h += `<div style="margin-top:8px">Jetzt würdest du <b class="goldtxt">${pt.total} Siegel</b> bekommen<div class="muted small">${pt.parts.map(p => esc(p[0]) + ': +' + p[1]).join(' · ')}</div></div>
+      <button class="btn gold big" style="margin-top:8px;width:100%" data-a="prest">⚱️ Prestige…</button>`;
+    else h += `<div class="muted" style="margin-top:8px">🔒 Prestige ab Bergbau ${pt.need} (du: ${pt.L})</div>`;
+    if (localStorage.getItem('tiefenwerk_backup_prestige')) h += `<button class="btn ghost tiny" style="margin-top:8px" data-a="prestore">↩︎ Sicherung von vor dem letzten Prestige laden</button>`;
+    h += `</div>`;
+    ['R', 'A', 'B', 'V'].forEach(p => {
+      const lock = (p === 'A' || p === 'B') && A.path && A.path !== p;
+      h += `<h2 style="${lock ? 'opacity:.5' : ''}">${PATH_N[p]}${(p === 'A' || p === 'B') ? ` <span class="muted small">(${G.spentIn(p)} Siegel)</span>` : ''}${A.path === p ? ' <span class="oldtag">gewählt</span>' : ''}</h2>`;
+      if (p === 'A' && !A.path) h += `<div class="muted small" style="margin:-4px 4px 8px">Das erste Talent in Pfad A oder B entscheidet – der andere Pfad wird gesperrt.</div>`;
+      G.TALENTS.filter(t => t.path === p).forEach(t => {
+        const st = G.talentState(t.key), full = st.r >= t.max;
+        h += `<div class="card shop" style="${lock ? 'opacity:.5' : ''}"><h3>${esc(t.n)}</h3><div class="muted small shopcur">${t.tier ? 'Stufe ' + t.tier + ' · ' : ''}Rang ${st.r}/${t.max} · ${t.cost} Siegel je Rang${t.need ? ' · ab ' + t.need + ' ausgegeben' : ''}</div>
+          <div class="eff muted small">${esc(t.d)}</div><div class="btns">${full ? '<span class="check">✓ voll</span>' : st.why ? `<span class="req">🔒 ${esc(st.why)}</span>` : `<button class="btn gold" data-a="tlearn" data-key="${t.key}">Lernen · ${t.cost} Siegel</button>`}</div></div>`;
+      });
+      if ((p === 'B') && A.path) h += `<div class="card"><div class="muted small">Umschulung: Pfad zurücksetzen, ${Math.round((1 - G.set('umschulVerlust')) * 100)} % der Siegel aus diesem Pfad zurück. Einmal pro Durchlauf.</div><button class="btn tiny ${A.respec === A.runs ? 'ghost' : ''}" style="margin-top:6px" data-a="respec">↺ Umschulung</button></div>`;
+    });
+    return h;
+  }
+  function prestigeModal() {
+    const s = S(), A = s.ahn, pt = G.ahnPoints();
+    let h = `<div class="sheethead"><h2>⚱️ Prestige</h2></div>
+      <div class="muted small" style="margin:0 4px 10px">Du bekommst <b class="goldtxt">${pt.total} Siegel</b>. Alles andere fängt von vorn an. Wähle bis zu <b>2 Ausrüstungsplätze</b>, die erhalten bleiben (mit Steinen). 3 Prestiges in Folge derselbe Platz = dauerhaft geschützt 🛡️.</div>`;
+    PKEEP = PKEEP.filter(k => !A.perm[k] && s.equip[k] && s.equip[k].t >= 0);
+    G.EQ_SLOTS.forEach(([slot, name, icon]) => {
+      const e = s.equip[slot], has = e && e.t >= 0;
+      if (A.perm[slot]) { h += `<div class="opt on"><span style="font-size:20px">${icon}</span><div class="grow">${esc(name)}${has ? ' · ' + esc(G.eqName(slot, e.t)) : ''}<div class="muted small">🛡️ dauerhaft geschützt</div></div></div>`; return; }
+      const on = PKEEP.includes(slot), st = A.streak[slot] || 0;
+      h += `<div class="opt ${on ? 'on' : ''}" ${has ? `data-a="pkeep" data-slot="${slot}"` : 'style="opacity:.45"'}><span style="font-size:20px">${icon}</span><div class="grow">${esc(name)}${has ? ' · ' + esc(G.eqName(slot, e.t)) : ' · leer'}<div class="muted small">${st}/3 in Folge${on ? ' → wird ' + (st + 1) + '/3' : ''}</div></div>${on ? '✓' : ''}</div>`;
+    });
+    h += `<div class="muted small" style="margin:10px 4px">Vorher wird automatisch eine Sicherung gespeichert.</div><button class="btn gold big" style="width:100%" data-a="pgo2">⚱️ Prestige jetzt (${PKEEP.length}/2 gewählt)</button>`;
+    openModal(h);
+  }
+  const VIEWS = { ahnenerbe: vAhnen, stollen: vStollen, rucksack: vRucksack, haendler: vHaendler, auftraege: vAuftraege, buch: vBuch, verwaltung: vVerwaltung, halle: vHalle };
 
   let lastHtml = '';
   function render(force) {
@@ -1531,6 +1581,19 @@
         G.bump(); break;
       }
       case 'mastery': masteryModal(); break;
+      case 'gobuch': tab = 'buch'; window.scrollTo(0, 0); render('top'); break;
+      case 'goahn': tab = 'ahnenerbe'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'buch')); window.scrollTo(0, 0); view.style.minHeight = ''; render('top'); break;
+      case 'tlearn': { const r = G.learnTalent(d.key); toastR(r, '⚱️ Talent gelernt'); break; }
+      case 'respec': { if (!confirm2(d)) break; const r = G.respec(); toastR(r, '⚱️ Pfad zurückgesetzt – Siegel gutgeschrieben'); break; }
+      case 'prest': prestigeModal(); break;
+      case 'pkeep': { const k = d.slot, i = PKEEP.indexOf(k); if (i >= 0) PKEEP.splice(i, 1); else if (PKEEP.length < 2) PKEEP.push(k); else { toast('Nur 2 Plätze wählbar', 'warn'); break; } prestigeModal(); break; }
+      case 'pgo2': {
+        try { localStorage.setItem('tiefenwerk_backup_prestige', G.exportCode()); } catch (e) {}
+        const pts = G.ahnPoints().total, r = G.prestige(PKEEP.slice()); closeModal();
+        if (r) { toast(esc(r), 'warn'); break; }
+        tab = 'ahnenerbe'; window.scrollTo(0, 0); render('top'); banner('⚱️', 'Ahnenerbe!', '+' + pts + ' Ahnensiegel – ein neuer Durchlauf beginnt'); break;
+      }
+      case 'prestore': { const c = localStorage.getItem('tiefenwerk_backup_prestige'); if (!c) { toast('Keine Sicherung vorhanden', 'warn'); break; } if (!confirm2(d)) break; G.importCode(c); render('top'); toast('Sicherung von vor dem Prestige geladen'); break; }
       case 'goverw': tab = 'verwaltung'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'buch')); window.scrollTo(0, 0); view.style.minHeight = ''; render('top'); break;
       case 'lmove': lagerModal(d.id, d.dir); break;
       case 'lgo': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = d.dir === 'store' ? G.startLager([[d.id, n]], [], d.who) : G.startLager([], [[d.id, n]], d.who); closeModal(); toastR(r, d.who === 'am' ? '👑 Auftragsmeister geht zum Lagerhaus' : '🚶 Du gehst zum Lagerhaus'); break; }
