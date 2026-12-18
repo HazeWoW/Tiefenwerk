@@ -23,6 +23,7 @@ const DEFAULTS = {
   schleifZeit: 80,       // Schleifen: Sekunden für den ersten Stein (Quarz)
   schleifAnstieg: 1.28,  // Schleifen: Faktor je höherem Stein
   schleifEPBedarf: 0.05, // Schleifen braucht nur diesen Anteil der EP (Rohsteine sind selten); Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP
+  transMin: 2,         // Transport: jede Fahrt dauert mindestens so viele Sekunden (dafür mehr Stück pro Fahrt)
   prestigeStufe: 90,   // Ahnenerbe: ab dieser Bergbau-Stufe möglich (1 Siegel)
   prestigeSchritt: 10, // je so viele weitere Stufen +1 Siegel
   umschulVerlust: 0.25, // Umschulung: dieser Anteil der Siegel geht verloren
@@ -35,7 +36,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.7.0';
+  const VERSION = '1.7.1';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -1298,7 +1299,7 @@ const G = (() => {
       else if (!nd) g.info = stockOf(g.id) >= goalN(g) ? (isOrder(g) ? '✓ genug für den Auftrag' : '✓ voll') : 'ruht – über der Nachfüllgrenze';
       else {
         const n = managed.filter(h => h.act && nd.D[P(h.act.type) + h.act.i] > 0).length;
-        g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && (tight || nd.spaceWait) ? 'wartet – kein Platz im Rucksack' + (S.goals.some(x => x.ready) ? ' (fertige Aufträge abgeben)' : '') : 'wartet – höheres Ziel hat Vorrang';
+        g.info = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe)' : ' Gehilfen)') : !nd.tasks.length && nd.reason ? 'geht gerade nicht: ' + nd.reason : !nd.tasks.length && (tight || nd.spaceWait) ? 'wartet – kein Platz im Rucksack' + (S.goals.some(x => x.ready) ? ' (fertige Aufträge abgeben)' : '') : nd.tasks.length ? 'wartet – höheres Ziel hat Vorrang' : waitWhyNd(nd);
       }
     });
     // 🧔 Springer: du hilfst bei der Taverne-Aufgabe und machst den Schritt, der gerade am meisten fehlt
@@ -1306,7 +1307,7 @@ const G = (() => {
     if (tn) {
       const n = managed.filter(h => h.act && tn.D[P(h.act.type) + h.act.i] > 0).length;
       const nf = n - aushilfen;
-      S.tavInfo = (tavShort ? '⚠️ wird knapp – reicht wohl nicht mehr · ' : '') + (n ? 'in Arbeit (' + (nf > 0 ? nf + (nf === 1 ? ' Gehilfe' : ' Gehilfen') : '') + (jumpOn ? (nf > 0 ? ' + du' : 'du') : '') + (aushilfen ? ' + ' + aushilfen + (aushilfen === 1 ? ' Aushilfe' : ' Aushilfen') : '') + ')' : jumpOn ? 'in Arbeit (du)' : !tn.tasks.length && tn.reason ? 'geht gerade nicht: ' + tn.reason : managed.length ? 'wartet auf Material' : 'wartet – kein Gehilfe mit Einsatzbereich');
+      S.tavInfo = (tavShort ? '⚠️ wird knapp – reicht wohl nicht mehr · ' : '') + (n ? 'in Arbeit (' + (nf > 0 ? nf + (nf === 1 ? ' Gehilfe' : ' Gehilfen') : '') + (jumpOn ? (nf > 0 ? ' + du' : 'du') : '') + (aushilfen ? ' + ' + aushilfen + (aushilfen === 1 ? ' Aushilfe' : ' Aushilfen') : '') + ')' : jumpOn ? 'in Arbeit (du)' : !tn.tasks.length && tn.reason ? 'geht gerade nicht: ' + tn.reason : managed.length ? waitWhyNd(tn) : 'wartet – kein Gehilfe mit Einsatzbereich');
     } else S.tavInfo = '';
     if (jumpOn && tn) {
       const me = S.slots[0];
@@ -1416,6 +1417,21 @@ const G = (() => {
     S.last = Date.now(); migrate(); checkOrders(); save(); bump();
     return '';
   }
+  // eine Fahrt: mindestens transMin Sekunden, dafür entsprechend mehr Stück
+  function transTrip() {
+    const p = transPer(); if (!p) return null;
+    const dur = Math.max(p, Math.max(0.1, set('transMin')));
+    return { dur, exact: dur / p, amt: Math.max(1, Math.round(dur / p)) };
+  }
+  // Wartegrund: liegen Zutaten im Lagerhaus statt im Rucksack?
+  function lagerHint(id, q) {
+    if (!hallLv('lager') || !q) return '';
+    const gr = chain(id, q, false).gross; delete gr[id];
+    const l = Object.keys(gr).filter(x => (S.lager[x] || 0) > 0 && (S.inv[x] || 0) < gr[x]).slice(0, 3);
+    if (!l.length) return '';
+    return 'Zutaten liegen im Lagerhaus (' + l.map(x => Math.round(S.lager[x]).toLocaleString('de-DE') + '× ' + item(x).name).join(', ') + ')' + (S.amFetch === false ? ' · Aus dem Lager holen ist aus' : '');
+  }
+  function waitWhyNd(nd) { const lh = lagerHint(nd.id, nd.q); return lh ? 'wartet – ' + lh : 'wartet auf Zutaten'; }
   function setSell(id) { if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter'; S.sellGoal = id ? { id } : null; bump(); return ''; }
   // Springer beenden: zurück zur vorherigen Arbeit bzw. Schichtplan
   function endJump() {
@@ -1446,11 +1462,16 @@ const G = (() => {
     else if (qActive() && !S.qDone) qCur().sec += dt;
     S.slots.forEach((sl, i) => { if (i === 0 && S.trip) return; tickSlot(sl, i, dt); });
     qCheck();
-    const per = transPer();
-    if (per && S.autoSell) {
-      S.tT = Math.min(S.tT, per) + dt * set('tempo');
+    const tf = transTrip();
+    if (tf && S.autoSell) {
+      S.tT = Math.min(S.tT, tf.dur) + dt * set('tempo');
       let g = 0;
-      while (S.tT >= per && g++ < 100000) { if (!sellOneAuto()) { S.tT = per; break; } S.tT -= per; }
+      while (S.tT >= tf.dur && g++ < 10000) {
+        const want = tf.exact + (S.tFrac || 0), n = Math.floor(want + 1e-9); S.tFrac = want - n;
+        let sold = 0; for (let k = 0; k < n; k++) { if (!sellOneAuto()) break; sold++; }
+        if (!sold) { S.tT = tf.dur; break; }
+        S.tT -= tf.dur;
+      }
     }
   }
 
@@ -2078,7 +2099,7 @@ const G = (() => {
   }
 
   return {
-    setSell, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, transTrip, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,

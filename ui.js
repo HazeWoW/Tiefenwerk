@@ -183,7 +183,7 @@
     if (G.researched('auftragsmeister')) h += amCard();
     // Transport sitzt immer direkt über den Fähigkeiten – Neues kommt darüber
     const tr = G.trans(s.up.transport);
-    if (tr) h += `<h2>🛒 Transport</h2><div class="card"><div class="row"><div class="grow"><b>${esc(tr.n)}</b> <span class="muted">· 1 Stück alle <span data-k="transper"></span></span></div><div class="muted small" data-k="trans"></div></div>
+    if (tr) h += `<h2>🛒 Transport</h2><div class="card"><div class="row"><div class="grow"><b>${esc(tr.n)}</b> <span class="muted">· <span data-k="transper"></span></span></div><div class="muted small" data-k="trans"></div></div>
       <div class="track"><div class="cart" data-cart="1">🛒</div></div>
       <button class="btn tiny ${s.autoSell ? 'gold' : 'ghost'}" style="margin-top:10px" data-a="autosell">Automatisch verkaufen: ${s.autoSell ? 'An' : 'Aus'}</button></div>`;
     h += `<h2>Fähigkeiten</h2><div class="card">`;
@@ -514,6 +514,7 @@
     prestigeStufe: ['Prestige ab Bergbau', 'Ab dieser Bergbau-Stufe ist Prestige möglich (1 Siegel).'],
     prestigeSchritt: ['Prestige: Stufen je Siegel', 'Je so viele weitere Bergbau-Stufen gibt es 1 Siegel mehr.'],
     umschulVerlust: ['Umschulung: Verlust', 'Anteil der Siegel, der bei einer Umschulung verloren geht (0,25 = 25 %).'],
+    transMin: ['Transport: Mindestdauer (s)', 'Jede Fahrt dauert mindestens so lange. Schnelle Gespanne nehmen dafür mehr Stück pro Fahrt mit – die Leistung pro Minute bleibt gleich.'],
     wochenStunden: ['Großauftrag (Std)', 'So viele Stunden Produktion soll ein Großauftrag dauern – nach deiner gemessenen Leistung (alle Zwerge zusammen).'],
     tagMinMin: ['Tagesauftrag min. (Min)', 'Kleinste Dauer eines Tagesauftrags in Minuten Produktion.'],
     tagMinMax: ['Tagesauftrag max. (Min)', 'Größte Dauer eines Tagesauftrags in Minuten Produktion.'],
@@ -724,7 +725,7 @@
       case 'sellval': return fmt(sellValue());
       case 'tripbtn': return s.trip ? (tripInfo().back ? '🚶 Auf dem Rückweg …' : '🚶 Unterwegs ' + DEST[s.trip.dest] + ' …') : 'Zum Händler gehen · ' + fmt(sellValue()) + ' Gold';
       case 'walk': return G.fmtTime(G.walkTime('haendler'));
-      case 'transper': { const p = G.transPer() / G.set('tempo'); return p < 10 ? p.toFixed(1).replace('.', ',') + ' s' : G.fmtTime(p); }
+      case 'transper': { const t = G.transTrip(); if (!t) return ''; const p = t.dur / G.set('tempo'); return fmt(t.amt) + ' Stück alle ' + (p < 10 ? p.toFixed(1).replace('.', ',') + ' s' : G.fmtTime(p)); }
       case 'trans': { const p = G.transPer(); if (!p) return ''; if (!s.autoSell) return '⏸ Pausiert'; return G.hasSellable() || s.tT < p ? Math.round(3600 / p * G.set('tempo')) + ' pro Std' : 'wartet auf Ware'; }
       case 'ordertime': return untilMidnight();
       case 'rate': return rateText(b);
@@ -820,7 +821,7 @@
     document.querySelectorAll('[data-wl]').forEach(el => el.classList.toggle('cant', G.weekLoadable(+el.dataset.wl) <= 0));
     document.querySelectorAll('[data-trip]').forEach(el => el.classList.toggle('cant', !!s.trip || !G.hasSellable()));
     document.querySelectorAll('[data-cart]').forEach(el => {
-      const per = G.transPer(); const p = per ? Math.min(1, s.tT / per) : 0;
+      const tt = G.transTrip(), per = tt ? tt.dur : 0; const p = per ? Math.min(1, s.tT / per) : 0;
       const x = p < 0.5 ? p * 2 : 2 - p * 2;
       el.style.left = (x * 92) + '%';
       el.style.transform = p < 0.5 ? 'scaleX(-1)' : '';
