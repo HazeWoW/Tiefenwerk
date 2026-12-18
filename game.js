@@ -32,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.15';
+  const VERSION = '1.6.16';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -1232,6 +1232,33 @@ const G = (() => {
     });
     };
     runPasses(needs.filter(nd => nd.goal === -2));   // 🍺 Taverne zuerst (zeitlich begrenzt)
+    // 🆘 Notfall: reichen die passenden Gehilfen nicht für die Restzeit, helfen fachfremde aus (so wenige wie nötig)
+    managed.forEach(h => { h.aushilfe = false; });
+    let tavShort = false, aushilfen = 0;
+    const tnd = needs.find(x => x.goal === -2);
+    if (tnd && tnd.tasks.length) {
+      const ta = S.tav.active, left = Math.max(1, ta.mins * 60 - (S.stats.played - ta.start));
+      let W = 0; for (const x in tnd.D) W += tnd.D[x] * duration(actOf(x), 0);
+      const onTav = () => managed.filter(h => h.act && tnd.D[P(h.act.type) + h.act.i] > 0 && !free.includes(h)).length + (jumpOn ? 1 : 0);
+      const want = Math.ceil(W / (left * 0.9));
+      let have = onTav();
+      if (have < want) {
+        const cands = free.filter(h => areaOk(h, tnd));
+        while (have < want && cands.length) {
+          const id = tnd.tasks.slice().sort((a, b) => tnd.D[b] / ((count[b] || 0) + 1) - tnd.D[a] / ((count[a] || 0) + 1))[0];
+          const cat = CAT[actOf(id).type];
+          cands.sort((a, b) => (fits(b, id) - fits(a, id)) || (lvlIn(b, cat) - lvlIn(a, cat)));
+          const h = cands.shift();
+          if (!fits(h, id)) { h.aushilfe = true; aushilfen++; }
+          free.splice(free.indexOf(h), 1); count[id] = (count[id] || 0) + 1; assignTo(h, actOf(id));
+          have++;
+        }
+      }
+      tavShort = have < want;
+    }
+    // Aushilfen markieren (auch wenn sie gerade mitten in der Arbeit sind)
+    aushilfen = 0;
+    managed.forEach(h => { h.aushilfe = !!(tnd && h.act && tnd.D[P(h.act.type) + h.act.i] > 0 && !hasFach(h, CAT[h.act.type])); if (h.aushilfe) aushilfen++; });
     runPasses(needs.filter(nd => nd.goal !== -2 && isOrdNd(nd)));
     // 💍 Schleifen lassen: pro Rohstein in der Truhe höchstens ein Gehilfe
     let cutN = 0;
@@ -1275,7 +1302,8 @@ const G = (() => {
     const tn = needs.find(x => x.goal === -2);
     if (tn) {
       const n = managed.filter(h => h.act && tn.D[P(h.act.type) + h.act.i] > 0).length;
-      S.tavInfo = n ? 'in Arbeit (' + n + (n === 1 ? ' Gehilfe' : ' Gehilfen') + (jumpOn ? ' + du' : '') + ')' : jumpOn ? 'in Arbeit (du)' : !tn.tasks.length && tn.reason ? 'geht gerade nicht: ' + tn.reason : managed.length ? 'wartet auf Material' : 'wartet – kein Gehilfe mit Einsatzbereich';
+      const nf = n - aushilfen;
+      S.tavInfo = (tavShort ? '⚠️ wird knapp – reicht wohl nicht mehr · ' : '') + (n ? 'in Arbeit (' + (nf > 0 ? nf + (nf === 1 ? ' Gehilfe' : ' Gehilfen') : '') + (jumpOn ? (nf > 0 ? ' + du' : 'du') : '') + (aushilfen ? ' + ' + aushilfen + (aushilfen === 1 ? ' Aushilfe' : ' Aushilfen') : '') + ')' : jumpOn ? 'in Arbeit (du)' : !tn.tasks.length && tn.reason ? 'geht gerade nicht: ' + tn.reason : managed.length ? 'wartet auf Material' : 'wartet – kein Gehilfe mit Einsatzbereich');
     } else S.tavInfo = '';
     if (jumpOn && tn) {
       const me = S.slots[0];

@@ -685,7 +685,7 @@
       case 'amstat': { const t = s.amTrip; return t ? '🚶 ' + esc(G.amTripText(t)) : '🏠 ' + esc(s.amInfo || 'Wartet – nichts zu tun'); }
       case 'amtime': { const t = s.amTrip; return t ? (t.done ? 'Rückweg' : 'Hinweg') + ' · noch ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) : ''; }
       case 'amhead': { const t = s.amTrip; return t ? '👑🚶 ' + G.fmtTime((t.dur - t.t) / G.set('tempo')) : ''; }
-      case 'hact': { const sl = s.slots[+b]; return sl ? (sl.act ? actText(sl.act) : sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · ' + fachText(sl) : '') : ''; }
+      case 'hact': { const sl = s.slots[+b]; return sl ? (sl.aushilfe ? '🆘 hilft fachfremd bei der Taverne · ' : '') + (sl.act ? actText(sl.act) : sl.wait && sl.managed ? (sl.waitWhy || 'wartet auf Material') : actText(null)) + (sl.fach && sl.fach !== 'all' ? ' · ' + fachText(sl) : '') : ''; }
       case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
       case 'cutinfo': return s.cutInfo || '';
