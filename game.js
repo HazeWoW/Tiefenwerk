@@ -32,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.12';
+  const VERSION = '1.6.13';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -833,7 +833,7 @@ const G = (() => {
     (tr.fetch || []).forEach(([id, n]) => {
       const fit = Math.max(0, Math.min(n, capacity() - invCount()));
       if (fit > 0) addItem(id, fit);
-      if (n - fit > 0) lagerAdd(id, n - fit);   // passt nicht mehr: bleibt im Lager
+      if (n - fit > 0) { lagerAdd(id, n - fit); if (tr === S.amTrip) S.amWaitT = S.stats.played + 600; }   // passt nicht mehr: bleibt im Lager, 10 min Pause
     });
     tr.fetch = [];
   }
@@ -853,13 +853,25 @@ const G = (() => {
     });
     let room = Math.floor((cap - used) * 0.5);
     const fetch = [];
+    const now = S.stats.played, stored = S.amStored || {};
+    let missAll = 0, avail = 0;
     for (const id in need) {
-      if (room <= 0) break;
       const miss = need[id] - (S.inv[id] || 0), have = S.lager[id] || 0;
+      if (miss > 0 && have > 0) { missAll += miss; avail += Math.min(miss, have); }
+      if (room <= 0) continue;
+      if (stored[id] && now - stored[id] < 600) continue;   // gerade erst eingelagert: nicht gleich wieder holen
       const n = Math.min(miss, have, room);
       if (n > 0) { fetch.push([id, n]); room -= n; }
     }
-    if (fetch.length) return !startLager([], fetch, 'am');
+    S.amLagerWhy = '';
+    if (avail > 0 && S.amFetch === false) S.amLagerWhy = 'Wartet – Lager holen ist aus';
+    else if (avail > 0 && !fetch.length) S.amLagerWhy = 'Wartet – Rucksack zu voll, um aus dem Lager zu holen';
+    else if (fetch.length) {
+      const tot = fetch.reduce((a, x) => a + x[1], 0);
+      if ((S.amWaitT || 0) > now) S.amLagerWhy = 'Wartet – holt in ' + Math.ceil((S.amWaitT - now) / 60) + ' min wieder aus dem Lager (Rucksack war zu voll)';
+      else if (tot < Math.min(10, avail)) S.amLagerWhy = 'Wartet – lohnt sich noch nicht (' + tot + ' aus dem Lager)';
+      else return !startLager([], fetch, 'am');
+    }
     if (S.amStore && used > cap * 0.8) {
       let over = used - Math.floor(cap * 0.6);
       const store = [];
@@ -869,7 +881,7 @@ const G = (() => {
         const n = Math.min(ex, over);
         if (n > 0) { store.push([id, n]); over -= n; }
       }
-      if (store.length) return !startLager(store, [], 'am');
+      if (store.length) { S.amStored = S.amStored || {}; store.forEach(([id]) => { S.amStored[id] = S.stats.played; }); return !startLager(store, [], 'am'); }
     }
     return false;
   }
@@ -1042,7 +1054,7 @@ const G = (() => {
       if (g.src === 'week' && S.weekly && g.week === S.weekly.week && !S.weekly.done) { const w = S.weekly.list[g.ref]; if (w && w.got < w.n) { why = 'Wartet – Großauftrag ' + item(w.id).name + ': sammelt für die nächste Lieferung (' + fmt(weekLoadable(g.ref)) + ' bereit)'; break; } }
       if (g.src === 'shop' && g.auto) { why = 'Wartet – kauft ' + (g.title || 'etwas') + ', sobald Material und Gold da sind'; }
     }
-    S.amInfo = why || 'Wartet – nichts zu tun';
+    S.amInfo = why || S.amLagerWhy || 'Wartet – nichts zu tun';
   }
   // für die Anzeige: was trägt er, wohin
   function amTripText(tr) {
@@ -1845,7 +1857,7 @@ const G = (() => {
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0, auftragsbuch: 0, truhe: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
       trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {}, run: [], lv: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
-      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, sellGoal: null, autoCut: false, cutSel: {}, work: { done: 0, t: 0, rate: 0 }, chainBy: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
+      hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, sellGoal: null, amFetch: true, autoCut: false, cutSel: {}, work: { done: 0, t: 0, rate: 0 }, chainBy: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
       equip: Object.fromEntries(EQ_SLOTS.map(x => [x[0], { t: -1, gems: [] }])),
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
       last: Date.now(), stats: { start: Date.now(), mined: 0, gold: 0, finds: 0, sold: 0, played: 0 }, autoBest: true, autoSell: true, intro: false, ui: { open: {} } };

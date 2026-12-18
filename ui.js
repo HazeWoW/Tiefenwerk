@@ -1146,8 +1146,9 @@
       <div class="muted small" data-k="amtime"></div>
       <div class="btns" style="margin-top:8px">
         <button class="btn tiny ${s.amDaily ? 'gold' : 'ghost'}" data-a="amdaily">👑 Tagesaufträge: ${s.amDaily ? 'An' : 'Aus'}</button>
-        ${s.weekly && !s.weekly.done ? `<button class="btn tiny ${s.weekly.am ? 'gold' : 'ghost'}" data-a="wam">🏛️ Großauftrag: ${s.weekly.am ? 'An' : 'Aus'}</button>` : ''}
-        ${G.hallLv('lager') ? `<button class="btn tiny ${s.amStore ? 'gold' : 'ghost'}" data-a="amstore">📦 Überschuss einlagern: ${s.amStore ? 'An' : 'Aus'}</button>` : ''}
+        <button class="btn tiny ${s.weekly && s.weekly.am ? 'gold' : 'ghost'}" data-a="wam">🏛️ Großauftrag: ${s.weekly && s.weekly.am ? 'An' : 'Aus'}${s.weekly && s.weekly.done ? ' (diese Woche erledigt)' : ''}</button>
+        ${G.hallLv('lager') ? `<button class="btn tiny ${s.amFetch !== false ? 'gold' : 'ghost'}" data-a="amfetch">📦 Aus dem Lager holen: ${s.amFetch !== false ? 'An' : 'Aus'}</button>
+        <button class="btn tiny ${s.amStore ? 'gold' : 'ghost'}" data-a="amstore">📦 Überschuss einlagern: ${s.amStore ? 'An' : 'Aus'}</button>` : ''}
       </div></div>`;
   }
   function goalCard() {
@@ -1539,7 +1540,8 @@
       case 'eqsock': gemModal(d.slot, +d.s); break;
       case 'eqput': { const r = G.eqSocket(d.slot, +d.s, d.id); if (r) toast(esc(r), 'warn'); else { toast('💍 Eingesetzt'); equipModal(); } break; }
       case 'wdeliver': { const r = G.startDelivery('week', +d.w); toastR(r, '🚶 Ware unterwegs zum König'); break; }
-      case 'wam': s.weekly.am = !s.weekly.am; G.bump(); break;
+      case 'wam': if (s.weekly) { s.weekly.am = !s.weekly.am; G.bump(); } break;
+      case 'amfetch': s.amFetch = s.amFetch === false; G.bump(); break;
       case 'amdaily': s.amDaily = !s.amDaily; G.bump(); toast(s.amDaily ? '👑 Neue Tagesaufträge kommen automatisch in die Lagerliste' : '👑 Tagesaufträge wieder per Hand'); break;
       case 'qnew': pickModal(0, true); break;
       case 'qpick': { const r = G.actReq({ type: d.type, i: +d.i }); if (r) { toast('🔒 ' + esc(r), 'warn'); return; } qCondModal(d.type, +d.i); break; }
