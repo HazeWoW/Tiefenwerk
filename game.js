@@ -32,7 +32,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.6.14';
+  const VERSION = '1.6.15';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -1151,7 +1151,7 @@ const G = (() => {
     const rawSpace = Math.max(0, cap - buffer - other);
     // erst Aufträge + Vorrat: sie bekommen den Platz, den sie brauchen; 💰 nur das, was danach übrig ist
     const hiOre = {};
-    needs.forEach(nd => { if (nd.goal === -1) return; for (const x in nd.D) if (x[0] === 'o' && !actReq(actOf(x))) hiOre[x] = (hiOre[x] || 0) + nd.D[x]; });
+    needs.forEach(nd => { if (nd.goal === -1) return; for (const x in nd.D) if (x[0] === 'o' && !actReq(actOf(x)) && !(nd.goal === -2 && x === nd.id)) hiOre[x] = (hiOre[x] || 0) + nd.D[x]; });
     const sumH = Object.values(hiOre).reduce((a, b) => a + b, 0) || 1;
     const budget = {};
     let hiUsed = 0;
@@ -1171,7 +1171,7 @@ const G = (() => {
       const all = Object.keys(nd.D).filter(id => nd.D[id] > 0 && !actReq(actOf(id)));
       const crafts = all.filter(id => id[0] !== 'o' && freeOk(id));
       // Erze nach Füllstand ihres Budgets: das knappste zuerst – so kommen die Zutaten im richtigen Verhältnis
-      const ores = tight ? [] : all.filter(id => id[0] === 'o' && (S.inv[id] || 0) < budget[id])
+      const ores = tight ? [] : all.filter(id => id[0] === 'o' && ((nd.goal === -2 && id === nd.id) || (S.inv[id] || 0) < budget[id]))   // Taverne: das verlangte Erz zählt Abbau, nicht Bestand
         .sort((a, b) => (S.inv[a] || 0) / budget[a] - (S.inv[b] || 0) / budget[b]);
       nd.tasks = nd.paused ? [] : crafts.concat(ores);
       nd.spaceWait = !nd.tasks.length && all.some(id => id[0] === 'o') && all.filter(id => id[0] === 'o').every(id => (S.inv[id] || 0) >= budget[id]);
@@ -1231,7 +1231,8 @@ const G = (() => {
       }
     });
     };
-    runPasses(needs.filter(isOrdNd));
+    runPasses(needs.filter(nd => nd.goal === -2));   // 🍺 Taverne zuerst (zeitlich begrenzt)
+    runPasses(needs.filter(nd => nd.goal !== -2 && isOrdNd(nd)));
     // 💍 Schleifen lassen: pro Rohstein in der Truhe höchstens ein Gehilfe
     let cutN = 0;
     if (S.autoCut) {
