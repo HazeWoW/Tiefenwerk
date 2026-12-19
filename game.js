@@ -23,6 +23,8 @@ const DEFAULTS = {
   schleifZeit: 80,       // Schleifen: Sekunden für den ersten Stein (Quarz)
   schleifAnstieg: 1.28,  // Schleifen: Faktor je höherem Stein
   schleifEPBedarf: 0.05, // Schleifen braucht nur diesen Anteil der EP (Rohsteine sind selten); Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP
+  fasJe: 0.10,        // Fassung: Bonus auf den Grundwert je passendem Sockel
+  fasKomplett: 0.10,  // Fassung: zusätzlicher Bonus, wenn alle Sockel passen
   transMin: 2,         // Transport: jede Fahrt dauert mindestens so viele Sekunden (dafür mehr Stück pro Fahrt)
   prestigeStufe: 90,   // Ahnenerbe: ab dieser Bergbau-Stufe möglich (1 Siegel)
   prestigeSchritt: 10, // je so viele weitere Stufen +1 Siegel
@@ -36,7 +38,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.7.1';
+  const VERSION = '1.7.2';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -139,7 +141,17 @@ const G = (() => {
     ['stiefel', 'Stiefel', '🥾', 8, { way: 0.06 }], ['handschuhe', 'Handschuhe', '🧤', 6, { mine: 0.03 }], ['guertel', 'Gürtel', '🎗️', 6, { craft: 0.03 }]];
   const EQ_ADJ = ['Kupfer', 'Eisen', 'Silber', 'Gold', 'Mithril', 'Adamant', 'Runen', 'Sternen'];
   const EQ_ORE = t => t < 8 ? [0, 2, 4, 5, 6, 7, 8, 9][t] : 10 + (t - 8);
-  const eqSockets = t => t < 0 ? 0 : (t < 3 ? 1 : t < 6 ? 2 : 3) + (advLv('runenschmiede') ? 1 : 0);
+  const baseSockets = t => t < 0 ? 0 : t < 3 ? 1 : t < 6 ? 2 : 3;   // Sockel mit Wunschstein (Fassung)
+  const eqSockets = t => baseSockets(t) + (t >= 0 && advLv('runenschmiede') ? 1 : 0);
+  // Steinbünde: bestimmte Steine irgendwo in der Ausrüstung geben einen Zusatzbonus
+  const BUNDS = [
+    { key: 'schuerfer', n: '⛏️ Schürferbund', g: ['c1', 'c4', 'c6'], fx: { find: 0.05, dbl: 0.05 } },
+    { key: 'esse', n: '🔥 Essenbund', g: ['c0', 'c3', 'c5'], fx: { smelt: 0.06, craft: 0.06 } },
+    { key: 'haendler', n: '💰 Händlerbund', g: ['c2', 'c5', 'c7'], fx: { price: 0.08 } },
+    { key: 'gelehrt', n: '📚 Gelehrtenbund', g: ['c0', 'c5', 'c8'], fx: { xp: 0.08, mast: 0.05 } },
+    { key: 'vielfalt', n: '🌈 Vielfalt', kinds: 6, mult: 0.05, d: '6 verschiedene Steinsorten: +5 % auf alle Ausrüstungswerte' },
+    { key: 'herz', n: '👑 Herz der Tiefe', g: ['c9'], kinds: 8, mult: 0.10, d: 'Herz des Berges + 7 weitere Sorten: +10 % auf alle Ausrüstungswerte' },
+  ];
   const GEM_FX = { c0: { xp: 0.02 }, c1: { find: 0.05 }, c2: { price: 0.03 }, c3: { smelt: 0.04 }, c4: { mine: 0.04 }, c5: { mast: 0.06 }, c6: { dbl: 0.03 },
     c7: { xp: 0.03, mine: 0.03, craft: 0.03, price: 0.03 }, c8: { xp: 0.06, mine: 0.06, craft: 0.06 },
     c9: { xp: 0.1, mine: 0.1, craft: 0.1, price: 0.1, find: 0.1, mast: 0.1, dbl: 0.05 } };
@@ -1985,14 +1997,55 @@ const G = (() => {
     return { name: eqName(slot, t), mats, req: reqMet('schmieden', o.lvl, o.m) ? '' : reqText('schmieden', o.lvl, o.m), lamp: lampOk(o.i) ? '' : 'bessere Lampe' };
   }
   let _eq = { s: null, v: -1, r: null };
+  // Fassung: wie viele Wunsch-Sockel passen, und welcher Bonus auf den Grundwert
+  function fasInfo(e) {
+    const n = Math.min(baseSockets(e.t), (e.fas || []).length);
+    let m = 0; for (let k = 0; k < n; k++) if (e.gems && e.gems[k] && e.gems[k] === e.fas[k]) m++;
+    const bonus = n ? set('fasJe') * m + (m === n ? set('fasKomplett') : 0) : 0;
+    return { n, m, bonus };
+  }
+  function genFas(e) {
+    const n = baseSockets(e.t), cap = Math.min(9, 2 + e.t), pool = [];
+    for (let i = 0; i <= cap; i++) pool.push('c' + i);
+    const old = (e.fas || []).join(), out = [];
+    for (let tries = 0; tries < 10; tries++) {
+      const p = pool.slice(); out.length = 0;
+      for (let k = 0; k < n && p.length; k++) out.push(p.splice(Math.floor(Math.random() * p.length), 1)[0]);
+      if (out.join() !== old || pool.length <= n) break;
+    }
+    e.fas = out.slice();
+  }
+  const fasCost = e => cost(5000 * Math.pow(e.t + 1, 2));
+  function fasReroll(slot) {
+    const e = S.equip[slot]; if (!e || e.t < 0) return 'Kein Teil angelegt';
+    const g = CUTS.map(c => c.id).find(id => (S.truhe[id] || 0) > 0);
+    if (!g) return 'Braucht 1 geschliffenen Stein in der Truhe';
+    if (S.gold < fasCost(e)) return 'Nicht genug Gold';
+    S.gold -= fasCost(e); S.truhe[g]--; if (S.truhe[g] <= 0) delete S.truhe[g];
+    genFas(e); S.eqv++; bump(); return '';
+  }
+  function bundState() {
+    const have = {};
+    EQ_SLOTS.forEach(([slot]) => { const e = S.equip[slot]; if (e) (e.gems || []).forEach(g => { if (g) have[g] = (have[g] || 0) + 1; }); });
+    const kinds = Object.keys(have).length;
+    return BUNDS.map(b => {
+      const miss = (b.g || []).filter(g => !have[g]);
+      const on = !miss.length && (!b.kinds || kinds >= b.kinds);
+      return { b, on, miss, kinds };
+    });
+  }
   function eqStats() {
     if (_eq.s === S && _eq.v === S.eqv) return _eq.r;
     const r = { xp: 0, find: 0, price: 0, smelt: 0, mine: 0, craft: 0, mast: 0, dbl: 0, cap: 0, way: 0 };
     EQ_SLOTS.forEach(([slot]) => {
       const e = S.equip[slot]; if (!e) return;
-      const b = eqBase(slot, e.t); for (const k in b) r[k] += b[k];
+      const f = e.t >= 0 ? 1 + fasInfo(e).bonus : 1;
+      const b = eqBase(slot, e.t); for (const k in b) r[k] += b[k] * f;
       (e.gems || []).forEach(g => { const fx = GEM_FX[g]; if (fx) for (const k in fx) r[k] += fx[k]; });
     });
+    let mult = 1;
+    bundState().forEach(x => { if (!x.on) return; if (x.b.fx) for (const k in x.b.fx) r[k] += x.b.fx[k]; if (x.b.mult) mult += x.b.mult; });
+    if (mult !== 1) for (const k in r) r[k] *= mult;
     _eq = { s: S, v: S.eqv, r };
     return r;
   }
@@ -2007,6 +2060,7 @@ const G = (() => {
   function eqApply(slot) {
     const e = S.equip[slot], t = e.t + 1;
     e.t = t; e.gems = (e.gems || []).slice(0, eqSockets(t));
+    genFas(e);   // neues Teil, neue Fassung
     S.eqv++; bump();
     if (!REC) hooks.bought('eq_' + slot);
   }
@@ -2090,6 +2144,7 @@ const G = (() => {
   }
   function migrate() {
     applyRecipes();
+    EQ_SLOTS.forEach(([slot]) => { const e = S.equip && S.equip[slot]; if (e && e.t >= 0 && (!e.fas || e.fas.length < baseSockets(e.t))) { genFas(e); S.eqv++; } });
     if (S.amDaily === undefined) S.amDaily = !!researched('auftragsmeister');
     S.slots.forEach((sl, i) => { if (i > 0 && !sl.einsatz) sl.einsatz = sl.managed ? 'alles' : 'frei'; });
     if (S.research.cur) { S.research.run.push(S.research.cur); S.research.cur = null; }   // alte Forschung übernehmen
@@ -2099,7 +2154,7 @@ const G = (() => {
   }
 
   return {
-    setSell, transTrip, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,

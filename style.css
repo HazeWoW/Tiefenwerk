@@ -191,6 +191,7 @@ textarea { width: 100%; min-height: 80px; background: #0d0907; color: var(--text
 .markbar { display: flex; align-items: center; gap: 6px; margin: -4px 40px 8px 0; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .shopcur { margin: 1px 0 4px; line-height: 1.35; }
 .card.shop h3 { margin: 0; }
+.sock .wish { display: block; font-size: 11px; opacity: .85; margin-top: 2px; }
 .resline { color: #b9a37c; font-size: 12px; margin-top: 2px; }
 .readyrow { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 0; }
 @keyframes tin { from { transform: translateY(-10px); opacity: 0; } }

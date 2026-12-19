@@ -514,6 +514,8 @@
     prestigeStufe: ['Prestige ab Bergbau', 'Ab dieser Bergbau-Stufe ist Prestige möglich (1 Siegel).'],
     prestigeSchritt: ['Prestige: Stufen je Siegel', 'Je so viele weitere Bergbau-Stufen gibt es 1 Siegel mehr.'],
     umschulVerlust: ['Umschulung: Verlust', 'Anteil der Siegel, der bei einer Umschulung verloren geht (0,25 = 25 %).'],
+    fasJe: ['Fassung: Bonus je Sockel', 'Bonus auf den Grundwert eines Teils je Sockel mit Wunschstein (0,10 = +10 %).'],
+    fasKomplett: ['Fassung: Bonus komplett', 'Zusätzlicher Bonus, wenn alle Wunsch-Sockel passen (0,10 = +10 %).'],
     transMin: ['Transport: Mindestdauer (s)', 'Jede Fahrt dauert mindestens so lange. Schnelle Gespanne nehmen dafür mehr Stück pro Fahrt mit – die Leistung pro Minute bleibt gleich.'],
     wochenStunden: ['Großauftrag (Std)', 'So viele Stunden Produktion soll ein Großauftrag dauern – nach deiner gemessenen Leistung (alle Zwerge zusammen).'],
     tagMinMin: ['Tagesauftrag min. (Min)', 'Kleinste Dauer eines Tagesauftrags in Minuten Produktion.'],
@@ -1434,24 +1436,34 @@
     const s = S();
     let h = `<div class="sheethead"><h2>🛡️ Ausrüstung</h2></div>
       <div class="card"><b>Alle Boni zusammen</b><div class="muted small" style="margin-top:4px">${fxText(G.eqStats()) || 'Noch keine Ausrüstung. Schmiede dein erstes Teil aus Kupferbarren.'}</div></div>`;
+    const bs = G.bundState();
+    h += `<div class="card"><b>💎 Steinbünde</b><div class="muted small" style="margin:2px 0 6px">Bestimmte Steine irgendwo in deiner Ausrüstung geben einen Zusatzbonus.</div>`;
+    bs.forEach(x => {
+      const what = x.b.g && x.b.g.length > 1 ? x.b.g.map(g => G.FIND_BY[g].n.replace(/^Geschliffene[rs]? /, '')).join(' + ') + ' → ' + fxText(x.b.fx) : x.b.d;
+      const miss = x.on ? '' : x.miss.length ? 'fehlt: ' + x.miss.map(g => G.FIND_BY[g].n.replace(/^Geschliffene[rs]? /, '')).join(', ') : 'erst ' + x.kinds + ' von ' + x.b.kinds + ' Sorten';
+      h += `<div class="readyrow"><span class="grow ${x.on ? 'good' : ''}">${x.on ? '✓ ' : ''}${esc(x.b.n)}<div class="muted small">${esc(what)}${miss ? ' · <span class="bad">' + esc(miss) + '</span>' : ''}</div></span></div>`;
+    });
+    h += `</div>`;
     G.EQ_SLOTS.forEach(([slot, name, icon]) => {
       const e = s.equip[slot], t = e.t, nt = t + 1, rc = G.eqRecipe(slot, nt);
       h += `<div class="card eq"><div class="row"><span class="eqic">${icon}</span><div class="grow"><b>${t < 0 ? name : esc(G.eqName(slot, t))}</b>
         <div class="muted small">${t < 0 ? 'nicht angelegt' : 'Stufe ' + (t + 1) + ' · ' + fxText(G.eqBase(slot, t))}</div>
         ${slot === 'handschuhe' && s.up.handschuhe ? `<div class="muted small">dazu alte Arbeitshandschuhe: Bergbau-EP +${s.up.handschuhe}\u00a0%</div>` : ''}</div></div>`;
       if (t >= 0) {
+        const fi = G.fasInfo(e), sn = n => G.FIND_BY[n].n.replace(/^Geschliffene[rs]? /, '');
         h += `<div class="socks">`;
         for (let k = 0; k < G.eqSockets(t); k++) {
-          const g = e.gems && e.gems[k];
-          h += g ? `<button class="sock full" data-a="eqsock" data-slot="${slot}" data-s="${k}">${dot(G.item(g))}<span>${esc(G.FIND_BY[g].n.replace(/^Geschliffene[rs]? /, ''))}</span></button>`
-            : `<button class="sock" data-a="eqsock" data-slot="${slot}" data-s="${k}">+ Stein</button>`;
+          const g = e.gems && e.gems[k], wish = k < G.baseSockets(t) && e.fas ? e.fas[k] : null, ok = g && wish && g === wish;
+          const tag = wish ? `<span class="wish ${ok ? 'good' : ''}">${ok ? '✓' : '⭐'} ${esc(sn(wish))}</span>` : `<span class="wish muted">frei</span>`;
+          h += g ? `<button class="sock full" data-a="eqsock" data-slot="${slot}" data-s="${k}">${dot(G.item(g))}<span>${esc(sn(g))}${wish && !ok ? ' ✗' : ''}</span>${tag}</button>`
+            : `<button class="sock" data-a="eqsock" data-slot="${slot}" data-s="${k}">+ Stein${tag}</button>`;
         }
-        h += `</div>`;
+        h += `</div><div class="muted small" style="margin-top:4px">Fassung ${fi.m}/${fi.n}${fi.bonus ? ' · Grundwert <b class="good">+' + Math.round(fi.bonus * 100) + ' %</b>' : ''} <button class="btn ghost tiny" style="margin-left:6px" data-a="fasroll" data-slot="${slot}">🎲 Neu würfeln · ${fmt(G.fasCost(e))} Gold + 1 Stein</button></div>`;
       }
       const moreSock = G.eqSockets(nt) > G.eqSockets(t) ? ` · ${G.eqSockets(nt)} Sockel` : '';
       h += `<div class="muted small" style="margin-top:8px">Nächste Stufe: <b>${esc(rc.name)}</b> – ${fxText(G.eqBase(slot, nt))}${moreSock}</div>`;
       if (s.pendBuy['eq_' + slot]) h += `<div class="muted" style="margin-top:6px">🚶 wird geschmiedet und gebracht …</div>`;
-      else if (rc.req || rc.lamp) h += `<div class="req" style="margin-top:6px">🔒 Braucht ${esc(rc.req || rc.lamp)}</div>`;
+      else if (rc.req || rc.lamp) h += `<div class="mats" style="margin-top:6px">${matHtml(rc.mats)}</div><div class="btns"><span class="req">🔒 Braucht ${esc(rc.req || rc.lamp)}</span>${orderBtn({ key: 'eq_' + slot, mats: rc.mats })}</div>`;
       else h += `<div class="mats" style="margin-top:6px">${matHtml(rc.mats)}</div>
         <div class="btns"><button class="btn" data-a="eqcraft" data-slot="${slot}" data-need="${rc.mats.map(m => m.join(':')).join(',')}">⚒️ Schmieden</button>${orderBtn({ key: 'eq_' + slot, mats: rc.mats })}</div>`;
       h += `</div>`;
@@ -1462,12 +1474,14 @@
   function gemModal(slot, k) {
     const s = S();
     const cur = s.equip[slot].gems && s.equip[slot].gems[k];
-    const ids = G.CUTS.map(c => c.id).filter(id => s.truhe[id] > 0);
+    const e0 = s.equip[slot], wish = k < G.baseSockets(e0.t) && e0.fas ? e0.fas[k] : null;
+    const ids = G.CUTS.map(c => c.id).filter(id => s.truhe[id] > 0).sort((a, b) => (b === wish) - (a === wish));
     let h = `<div class="sheethead"><h2>Stein einsetzen</h2><button class="btn ghost tiny" data-a="equip">Zurück</button></div>`;
+    h += `<div class="muted small" style="margin:0 4px 8px">${wish ? 'Wunschstein für diesen Sockel: <b>⭐ ' + esc(G.FIND_BY[wish].n) + '</b> – passt er, steigt der Grundwert des Teils.' + (s.truhe[wish] > 0 ? '' : ' (gerade keiner in der Truhe)') : 'Freier Sockel ohne Wunschstein.'}</div>`;
     if (cur) h += `<div class="card small">Jetzt: <b>${esc(G.FIND_BY[cur].n)}</b> – ${fxText(G.GEM_FX[cur])}<div class="bad small" style="margin-top:4px">Wird beim Ersetzen zerstört.</div></div>`;
     if (!ids.length) h += `<div class="card muted">Keine geschliffenen Steine in der Truhe. Schleif zuerst einen Rohstein.</div>`;
     ids.forEach(id => {
-      h += `<div class="opt" data-a="eqput" data-slot="${slot}" data-s="${k}" data-id="${id}">${dot(G.item(id))}<div class="grow">${esc(G.FIND_BY[id].n)} <span class="muted">× ${fmt(s.truhe[id])}</span>
+      h += `<div class="opt ${id === wish ? 'on' : ''}" data-a="eqput" data-slot="${slot}" data-s="${k}" data-id="${id}">${dot(G.item(id))}<div class="grow">${id === wish ? '⭐ ' : ''}${esc(G.FIND_BY[id].n)} <span class="muted">× ${fmt(s.truhe[id])}</span>
         <div class="muted small">${fxText(G.GEM_FX[id])}</div></div></div>`;
     });
     openModal(h);
@@ -1659,6 +1673,7 @@
       case 'mup': case 'mdown': { const m = s.ui.marks, i = m.indexOf(d.key), j = d.a === 'mup' ? i - 1 : i + 1; if (i < 0 || j < 0 || j >= m.length) return; [m[i], m[j]] = [m[j], m[i]]; render(true); break; }
       case 'onlybuy': s.ui = s.ui || { open: {} }; s.ui.onlyBuy = !s.ui.onlyBuy; window.scrollTo(0, 0); view.style.minHeight = ''; render('top'); break;
       case 'tavjump': s.tavJump = !s.tavJump; G.bump(); break;
+      case 'fasroll': { if (!confirm2(Object.assign({ key: d.slot }, d))) break; const r = G.fasReroll(d.slot); toastR(r, '🎲 Neue Fassung gewürfelt'); if (!r) equipModal(); break; }
       case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
       case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r === 'wait') { closeModal(); toast('⏳ Auf die Warteliste gesetzt'); } else if (r) toast(esc(r), 'warn'); else closeModal(); break; }
@@ -1753,6 +1768,7 @@
   setInterval(loop, 250);
   document.addEventListener('visibilitychange', () => { if (document.hidden) G.save(); else loop(); });
   window.addEventListener('pagehide', () => G.save());
+  window.__twOK = true;   // Start geklappt – Notfall-Anzeige wird nicht gebraucht
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

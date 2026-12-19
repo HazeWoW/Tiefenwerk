@@ -44,6 +44,39 @@
 <div id="banner"></div>
 <div id="modal" class="hidden"><div class="sheet" id="sheet"></div></div>
 
+<script>
+/* Notfall-Anzeige: stürzt der Start ab oder hängt, siehst du den Fehler statt eines schwarzen Bildes */
+(function () {
+  var errs = [], shown = false;
+  function code() { try { var t = localStorage.getItem('tiefenwerk_save_v1') || ''; return t ? btoa(unescape(encodeURIComponent(t))) : ''; } catch (e) { return ''; } }
+  function show(title) {
+    if (shown || window.__twOK) return; shown = true;
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#1a1410;color:#eee;padding:calc(env(safe-area-inset-top) + 20px) 18px 20px;overflow:auto;font:15px -apple-system,system-ui,sans-serif';
+    d.innerHTML = '<h2 style="color:#e8b84a;margin:0 0 8px">⚠️ ' + title + '</h2>' +
+      '<div style="opacity:.8;margin-bottom:10px">Dein Spielstand ist nicht verloren. Schick mir den Fehlertext (und wenn möglich den Spielstand), dann finde ich die Ursache.</div>' +
+      '<pre id="twErr" style="white-space:pre-wrap;background:#000;padding:10px;border-radius:8px;font-size:12px;max-height:40vh;overflow:auto">' + (errs.join('\n\n') || 'Kein Fehlertext – der Start hängt.').replace(/</g, '&lt;') + '</pre>' +
+      '<button id="twCopyE" style="margin:6px 6px 0 0;padding:10px 14px;border-radius:10px;border:0;background:#e8b84a;color:#1a1410;font-weight:600">Fehlertext kopieren</button>' +
+      '<button id="twCopyS" style="margin:6px 6px 0 0;padding:10px 14px;border-radius:10px;border:0;background:#e8b84a;color:#1a1410;font-weight:600">Spielstand kopieren</button>' +
+      '<button id="twReload" style="margin:6px 0 0 0;padding:10px 14px;border-radius:10px;border:1px solid #e8b84a;background:none;color:#e8b84a;font-weight:600">Neu laden ohne Zwischenspeicher</button>' +
+      '<div id="twMsg" style="margin-top:10px;opacity:.8"></div>';
+    document.body.appendChild(d);
+    function copy(t, ok) { var m = document.getElementById('twMsg'); try { navigator.clipboard.writeText(t).then(function () { m.textContent = ok; }, function () { fallback(t); }); } catch (e) { fallback(t); } function fallback(x) { var a = document.createElement('textarea'); a.value = x; d.appendChild(a); a.select(); try { document.execCommand('copy'); m.textContent = ok; } catch (e2) { m.textContent = 'Kopieren ging nicht – bitte Text markieren.'; } } }
+    document.getElementById('twCopyE').onclick = function () { copy(errs.join('\n\n') || 'Start hängt', 'Fehlertext kopiert ✓'); };
+    document.getElementById('twCopyS').onclick = function () { var c = code(); if (!c) { document.getElementById('twMsg').textContent = 'Kein Spielstand gefunden.'; return; } copy(c, 'Spielstand kopiert ✓ – in Notizen einfügen und aufheben'); };
+    document.getElementById('twReload').onclick = function () {
+      var done = function () { location.reload(); };
+      try { Promise.all([
+        navigator.serviceWorker ? navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }) : 0,
+        window.caches ? caches.keys().then(function (k) { return Promise.all(k.map(function (x) { return caches.delete(x); })); }) : 0
+      ]).then(done, done); } catch (e) { done(); }
+    };
+  }
+  window.addEventListener('error', function (e) { errs.push((e.message || 'Fehler') + (e.filename ? '\n' + e.filename.split('/').pop() + ':' + e.lineno + ':' + e.colno : '') + (e.error && e.error.stack ? '\n' + e.error.stack : '')); if (!window.__twOK) setTimeout(function () { show('Tiefenwerk konnte nicht starten'); }, 300); });
+  window.addEventListener('unhandledrejection', function (e) { errs.push('Promise: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)); });
+  setTimeout(function () { if (!window.__twOK) show('Tiefenwerk startet nicht'); }, 10000);
+})();
+</script>
 <script src="game.js"></script>
 <script src="ui.js"></script>
 </body>
