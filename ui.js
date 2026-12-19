@@ -242,11 +242,12 @@
     }
     fids.forEach(id => {
       const f = G.FIND_BY[id];
-      const on = !!s.fsell[id];
+      const on = !!s.fsell[id], cut = id[0] === 'c', gk = s.gemKeep && s.gemKeep[id];
       h += `<div class="item ${s.truhe[id] ? '' : 'zero'}">${dot({ kind: f.kind, c: f.c || '#d9c7a3' })}
-        <div class="grow"><div>${esc(f.n)} <span class="goldtxt num">× <span data-k="truhe:${id}"></span></span></div>
+        <div class="grow"><div>${esc(f.n)} <span class="goldtxt num">× <span data-k="truhe:${id}"></span></span>${gk != null ? ` <span class="muted small">· behält ${fmt(gk)}</span>` : ''}</div>
         <div class="muted small">${fmt(f.v * G.priceMult())} Gold pro Stück · Platz ${f.sz}</div></div>
-        <button class="lock ${on ? 'on' : ''}" data-a="fsell" data-id="${id}">${on ? '💰 mit' : '💰'}</button></div>`;
+        ${cut ? `<button class="lock ${gk != null ? 'on' : ''}" data-a="gkeep" data-id="${id}">${gk != null ? 'behalten: ' + fmt(gk) : 'behalten: –'}</button>` : ''}
+        ${cut && gk != null ? '' : `<button class="lock ${on ? 'on' : ''}" data-a="fsell" data-id="${id}">${on ? '💰 mit' : '💰'}</button>`}</div>`;
     });
     h += `</div>`;
     return h;
@@ -680,7 +681,7 @@
   function sellValue() {
     const s = S(); let g = 0;
     for (const id in s.inv) g += G.sellPrice(id) * G.free(id);
-    for (const id in s.truhe) if (s.fsell[id]) g += G.FIND_BY[id].v * G.priceMult() * s.truhe[id];
+    for (const id in s.truhe) g += G.FIND_BY[id].v * G.priceMult() * G.findFree(id);
     return g;
   }
   /* ---------- Gold pro Minute (gleitend, letzte 5 Minuten) ---------- */
@@ -747,7 +748,7 @@
       case 'have': return '× ' + fmt(s.inv[b] || 0);
       case 'pact': return actText(s.slots[0].act, true);
       case 'tvol': return fmt(G.truheUsed()) + ' / ' + fmt(G.truheCap());
-      case 'tvalue': case 'tmark': { let g = 0; for (const id in s.truhe) if (a === 'tvalue' || s.fsell[id]) g += G.FIND_BY[id].v * G.priceMult() * s.truhe[id]; return fmt(g); }
+      case 'tvalue': case 'tmark': { let g = 0; for (const id in s.truhe) g += G.FIND_BY[id].v * G.priceMult() * (a === 'tvalue' ? s.truhe[id] : G.findFree(id)); return fmt(g); }
       case 'wk': { const w = s.weekly && s.weekly.list[+b]; return w ? fmt(w.got) + ' / ' + fmt(w.n) : ''; }
       case 'weektime': return G.fmtTime(G.weekLeft());
       case 'hl': { const [i, c] = b.split('|'); const sl = s.slots[+i]; return sl ? String(G.hLevel((sl.hx && sl.hx[c]) || 0).L) : ''; }
@@ -1487,6 +1488,16 @@
     openModal(h);
   }
 
+  function gemKeepModal(id) {
+    const s = S(), f = G.FIND_BY[id], cur = s.gemKeep && s.gemKeep[id];
+    openModal(`<div class="sheethead"><h2>Steine behalten</h2></div>
+      <div class="row" style="margin:6px 4px 12px">${dot({ kind: f.kind, c: f.c || '#d9c7a3' })}<div class="grow"><b>${esc(f.n)}</b><div class="muted small">In der Truhe: ${fmt(s.truhe[id] || 0)}</div></div></div>
+      <div class="muted small" style="margin:0 4px 10px">So viele bleiben in der Truhe. Alles darüber verkauft der Transport bzw. du beim Händler. 0 = alle verkaufen.</div>
+      <div class="minrow"><button class="btn" data-a="minstep" data-step="-10">−10</button><button class="btn" data-a="minstep" data-step="-1">−1</button>
+        <input id="minval" type="number" inputmode="numeric" min="0" value="${cur != null ? cur : 5}"><button class="btn" data-a="minstep" data-step="1">+1</button><button class="btn" data-a="minstep" data-step="10">+10</button></div>
+      <div class="row" style="gap:8px;margin-top:12px"><button class="btn gold big" data-a="gksave" data-id="${id}">Speichern</button>
+        ${cur != null ? `<button class="btn ghost" data-a="gkclear" data-id="${id}">Entfernen</button>` : ''}</div>`);
+  }
   function minModal(id) {
     const s = S(), it = G.item(id);
     openModal(`<div class="sheethead"><h2>Mindestbestand</h2></div>
@@ -1674,6 +1685,9 @@
       case 'onlybuy': s.ui = s.ui || { open: {} }; s.ui.onlyBuy = !s.ui.onlyBuy; window.scrollTo(0, 0); view.style.minHeight = ''; render('top'); break;
       case 'tavjump': s.tavJump = !s.tavJump; G.bump(); break;
       case 'fasroll': { if (!confirm2(Object.assign({ key: d.slot }, d))) break; const r = G.fasReroll(d.slot); toastR(r, '🎲 Neue Fassung gewürfelt'); if (!r) equipModal(); break; }
+      case 'gkeep': gemKeepModal(d.id); break;
+      case 'gksave': { const n = Math.max(0, parseInt($('#minval').value, 10) || 0); s.gemKeep = s.gemKeep || {}; s.gemKeep[d.id] = n; G.bump(); closeModal(); toast('💎 Behält ' + fmt(n) + ' – der Rest wird verkauft'); break; }
+      case 'gkclear': { if (s.gemKeep) delete s.gemKeep[d.id]; G.bump(); closeModal(); break; }
       case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
       case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r === 'wait') { closeModal(); toast('⏳ Auf die Warteliste gesetzt'); } else if (r) toast(esc(r), 'warn'); else closeModal(); break; }
@@ -1764,7 +1778,7 @@
   pickModal = regModal(pickModal); masteryModal = regModal(masteryModal); einsatzModal = regModal(einsatzModal); fachModal = regModal(fachModal);
   qCondModal = regModal(qCondModal); goalPickModal = regModal(goalPickModal); goalAmountModal = regModal(goalAmountModal); lagerModal = regModal(lagerModal);
   chainPickModal = regModal(chainPickModal); chainModal = regModal(chainModal); equipModal = regModal(equipModal); gemModal = regModal(gemModal);
-  minModal = regModal(minModal); purchase = regModal(purchase);
+  minModal = regModal(minModal); purchase = regModal(purchase); gemKeepModal = regModal(gemKeepModal);
   setInterval(loop, 250);
   document.addEventListener('visibilitychange', () => { if (document.hidden) G.save(); else loop(); });
   window.addEventListener('pagehide', () => G.save());

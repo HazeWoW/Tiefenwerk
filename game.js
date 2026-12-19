@@ -38,7 +38,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.7.2';
+  const VERSION = '1.7.3';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -567,7 +567,7 @@ const G = (() => {
       if (!S.seen[cid]) { S.seen[cid] = 0; bump(); }
       S.seen[cid]++;
       if (REC) REC.items[cid] = (REC.items[cid] || 0) + 1;
-      else { const v = (FIND_BY[cid].v - FIND_BY[raw].v) * priceMult(); hooks.prod(v, S.fsell[cid] ? v : 0); hooks.gain(idx, cid, 1); }
+      else { const v = (FIND_BY[cid].v - FIND_BY[raw].v) * priceMult(); hooks.prod(v, findFree(cid) > 0 ? v : 0); hooks.gain(idx, cid, 1); }
       award(idx, sl, 'cut', cutXp(a.i), cid, 0);
       return '';
     }
@@ -656,15 +656,21 @@ const G = (() => {
     if (S.keep[id]) return 0;
     return Math.max(0, (S.inv[id] || 0) - reserveOf(id));
   }
+  // Funde: wie viele dürfen verkauft werden? Geschliffene Steine mit „behalten“-Menge: alles darüber
+  function findFree(id) {
+    const n = S.truhe[id] || 0, k = S.gemKeep && S.gemKeep[id];
+    if (k != null) return Math.max(0, n - k);
+    return S.fsell[id] ? n : 0;
+  }
   function hasSellable() {
     for (const id in S.inv) if (free(id) > 0) return true;
-    for (const id in S.truhe) if (S.fsell[id]) return true;
+    for (const id in S.truhe) if (findFree(id) > 0) return true;
     return false;
   }
   function sellAll() {
     let g = 0;
     for (const id of Object.keys(S.inv)) { const n = free(id); if (n > 0) g += sell(id, n, true); }
-    for (const id of Object.keys(S.truhe)) if (S.fsell[id]) g += sellFind(id, S.truhe[id]);
+    for (const id of Object.keys(S.truhe)) { const n = findFree(id); if (n > 0) g += sellFind(id, n); }
     return g;
   }
   const WEG = { haendler: 'wegHaendler', koenig: 'wegKoenig', halle: 'wegHalle', lager: 'wegLager' };
@@ -704,7 +710,7 @@ const G = (() => {
   function sellOneAuto() {
     let best = null, bv = Infinity;
     for (const id in S.inv) { if (free(id) <= 0) continue; const v = item(id).v; if (v < bv) { bv = v; best = id; } }
-    for (const id in S.truhe) { if (!S.fsell[id]) continue; const v = FIND_BY[id].v; if (v < bv) { bv = v; best = id; } }
+    for (const id in S.truhe) { if (findFree(id) <= 0) continue; const v = FIND_BY[id].v; if (v < bv) { bv = v; best = id; } }
     if (!best) return false;
     const g = FIND_BY[best] ? sellFind(best, 1) : sell(best, 1, true);
     if (!REC) hooks.autosold(g);
@@ -2080,7 +2086,7 @@ const G = (() => {
     return { v: 1, gold: 0, xp: { bergbau: 0, schuerfen: 0, schmelzen: 0, schmieden: 0, handeln: 0, schleifen: 0 }, inv: {}, keep: {}, truhe: {}, seen: {},
       up: Object.assign({ hacke: 0, rucksack: 0, lampe: 0, transport: 0, offline: 0, ofen: 0, amboss: 0, gehilfen: 0, vorarbeiter: 0, schichtplan: 0, ziele: 0, lehre_in: 0, lehre_out: 0, auftragsbuch: 0, truhe: 0 },
         Object.fromEntries(SMALL.map(x => [x.key, 0]))),
-      trip: null, fsell: {}, minKeep: {}, mast: {}, research: { cur: null, done: {}, run: [], lv: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
+      trip: null, fsell: {}, gemKeep: {}, minKeep: {}, mast: {}, research: { cur: null, done: {}, run: [], lv: {} }, queue: [], qIdx: 0, goals: [], weekHist: [], eqv: 0, pendBuy: {},
       hall: { lager: 0, taverne: 0, bibliothek: 0, zunft: 0 }, build: null, sellGoal: null, amFetch: true, tavJump: false, jumping: false, tavPrev: null, autoCut: false, cutSel: {}, work: { done: 0, t: 0, rate: 0 }, chainBy: null, lager: {}, tav: { hour: 0, offers: null, active: null }, siegel: 0, amStore: false,
       equip: Object.fromEntries(EQ_SLOTS.map(x => [x[0], { t: -1, gems: [] }])),
       slots: [{ name: 'Du', act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true }], tT: 0, orders: null, settings: {},
@@ -2154,7 +2160,7 @@ const G = (() => {
   }
 
   return {
-    setSell, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, findFree, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
