@@ -1524,11 +1524,9 @@
   /* ---------- 🗺️ Übersicht: Schnitt durch den Berg ---------- */
   let OVSEL = null, OVJUMP = false;
   function overviewModal() {
-    const s = S(), W = 360, SURF = 230, LH = 74, best = G.bestOre(), nL = best + 2;
-    const H = SURF + 40 + nL * LH + 30;
-    // wer ist wo?
-    const where = {};   // Sohle -> [Namen]
-    const shop = [];    // Werkstatt (schmelzen/schmieden/schleifen)
+    const s = S(), W = 360, SURF = 250, LH = 92, best = G.bestOre(), nL = best + 2, SX = 326;
+    const H = SURF + 66 + nL * LH + 34;
+    const where = {}, shop = [];
     s.slots.forEach((sl, i) => {
       const nm = i === 0 ? 'Du' : sl.name, a = sl.act;
       if (i === 0 && s.trip) return;
@@ -1536,60 +1534,121 @@
       if (a.type === 'mine') (where[a.i] = where[a.i] || []).push([nm, i === 0, sl.block]);
       else shop.push([nm, i === 0, a.type, sl.block]);
     });
-    const dwarf = (x, y, me, warn, anim) => `<g transform="translate(${x},${y})">${anim ? `<g><animateTransform attributeName="transform" type="rotate" values="0 6 4;-25 6 4;0 6 4" dur="0.9s" repeatCount="indefinite"/><line x1="6" y1="4" x2="15" y2="-4" stroke="#bbb" stroke-width="2"/><path d="M12,-7 l6,4" stroke="#999" stroke-width="2.5"/></g>` : ''}
-      <circle cx="0" cy="-6" r="5" fill="${me ? '#ffd56b' : '#e8c39a'}"/><path d="M-5,-9 q5,-6 10,0" fill="${me ? '#e8b84a' : '#c33'}"/><path d="M-4,-3 q4,9 8,0" fill="#ddd"/>
-      <rect x="-5" y="0" width="10" height="11" rx="2" fill="${me ? '#3d6fb4' : '#6a4a32'}"/>${warn ? '<text x="8" y="-8" font-size="10">⚠️</text>' : ''}</g>`;
-    let g = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;border-radius:12px">
-      <defs><linearGradient id="ovsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b4a"/><stop offset="1" stop-color="#5a6f8f"/></linearGradient>
-      <linearGradient id="ovrock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b2d22"/><stop offset="1" stop-color="#120c08"/></linearGradient></defs>
-      <rect width="${W}" height="${SURF}" fill="url(#ovsky)"/>
-      <circle cx="320" cy="34" r="12" fill="#f3e7b5" opacity=".85"/>
-      <path d="M0,${SURF - 60} L60,${SURF - 120} L120,${SURF - 80} L190,${SURF - 150} L270,${SURF - 90} L${W},${SURF - 130} L${W},${SURF} L0,${SURF}Z" fill="#2c3a2e"/>
-      <rect y="${SURF - 18}" width="${W}" height="18" fill="#3e5a34"/>
-      <rect y="${SURF}" width="${W}" height="${H - SURF}" fill="url(#ovrock)"/>`;
-    // Zwergenhalle: Gebäude nebeneinander an der Oberfläche
-    const B = [['lager', 6, '#8a6a45'], ['taverne', 54, '#9b5b34'], ['bibliothek', 102, '#5b6f9b'], ['zunft', 150, '#8b7a3a'], ['holz', 198, '#7a5a35'], ['fischerei', 264, '#4f7a8f']];
-    if (G.researched('zwergenhalle')) {
-      B.forEach(([k, x, c]) => {
-        const hb = G.HALL.find(h => h.key === k); if (!hb) return;
-        const L = G.hallLv(k), building = s.build && s.build.key === k, y = SURF - 18;
-        if (k === 'holz') g += `<g opacity="${L ? 1 : .35}"><path d="M${x + 52},${y} l10,-34 l10,34z" fill="#2f5a2a"/><path d="M${x + 58},${y} l8,-26 l8,26z" fill="#3c6b33"/></g>`;
-        if (k === 'fischerei') g += `<ellipse cx="${x + 34}" cy="${y + 10}" rx="34" ry="7" fill="#2b5c7a" opacity="${L ? .9 : .35}"/>`;
-        g += `<g data-a="ovh" style="cursor:pointer" opacity="${L || building ? 1 : .3}">
-          <rect x="${x}" y="${y - 34}" width="44" height="34" fill="${L ? c : 'none'}" stroke="${L ? '#1a120c' : '#d9c7a3'}" stroke-dasharray="${L ? '' : '3 3'}" rx="2"/>
-          <path d="M${x - 4},${y - 34} L${x + 22},${y - 52} L${x + 48},${y - 34}Z" fill="${L ? '#5a3a22' : 'none'}" stroke="${L ? '#1a120c' : '#d9c7a3'}" stroke-dasharray="${L ? '' : '3 3'}"/>
-          <text x="${x + 22}" y="${y - 12}" text-anchor="middle" font-size="15">${hb.icon}</text>
-          ${L ? `<text x="${x + 22}" y="${y - 38}" text-anchor="middle" font-size="9" fill="#f3dcb5">${L}</text>` : ''}
-          ${building ? `<path d="M${x},${y} l44,-34 M${x + 44},${y} l-44,-34" stroke="#d9a24a" stroke-width="1.5"/><rect x="${x}" y="${y + 2}" width="44" height="4" fill="#0008"/><rect x="${x}" y="${y + 2}" width="${44 * Math.min(1, s.build.t / s.build.dur)}" height="4" fill="#e8b84a"/>` : ''}</g>`;
-      });
-    } else g += `<text x="180" y="${SURF - 60}" text-anchor="middle" font-size="11" fill="#f3dcb5" opacity=".8">Zwergenhalle noch nicht erforscht</text>`;
-    // Unterwegs (du / Auftragsmeister)
-    const way = (t, nm, me, row) => { if (!t) return; const p = Math.min(1, t.t / t.dur), q = p < .5 ? p * 2 : 2 - p * 2, x = 20 + q * 280 + row * 6;
-      g += `${dwarf(x, SURF - 8, me, false, false)}<text x="${x}" y="${SURF + 4 + row * 10}" text-anchor="middle" font-size="9" fill="#fff">${esc(nm)} → ${esc({ haendler: 'Händler', koenig: 'König', halle: 'Halle', lager: 'Lager' }[t.dest || 'koenig'] || '')}</text>`; };
-    // Schacht
-    const shaftX = 330;
-    g += `<rect x="${shaftX - 8}" y="${SURF - 30}" width="16" height="${H - SURF}" fill="#0d0907" stroke="#5a4330"/>
-      <path d="M${shaftX - 14},${SURF - 30} l14,-16 l14,16" fill="none" stroke="#6a4a32" stroke-width="3"/>
-      <rect x="${shaftX - 6}" y="${SURF}" width="12" height="10" fill="#b08a5a"><animate attributeName="y" values="${SURF};${SURF + 40 + best * LH};${SURF}" dur="8s" repeatCount="indefinite"/></rect>`;
-    // Werkstatt unter Tage
-    g += `<g transform="translate(0,${SURF + 6})"><rect x="8" y="0" width="${shaftX - 24}" height="30" fill="#2a1d14" rx="4"/>
-      <text x="16" y="19" font-size="11" fill="#f3dcb5">🔥⚒️💍 Werkstatt</text>`;
-    shop.forEach(([nm, me, t, bl], k) => { g += dwarf(150 + k * 30, 24, me, !!bl, true); });
-    g += `</g>`;
-    // Sohlen
-    for (let i = 0; i < nL; i++) {
-      const o = G.ore(i), y = SURF + 40 + i * LH, open = i <= best, sel = OVSEL === i;
-      g += `<g data-a="ovl" data-i="${i}" style="cursor:pointer">
-        <rect x="0" y="${y}" width="${shaftX - 8}" height="${LH - 6}" fill="${open ? o.c : '#1a1310'}" opacity="${open ? .55 : .9}" stroke="${sel ? '#e8b84a' : 'none'}" stroke-width="2"/>
-        <rect x="8" y="${y + LH - 26}" width="${shaftX - 24}" height="16" fill="${open ? '#0006' : 'none'}" rx="3"/>
-        <text x="10" y="${y + 16}" font-size="11" fill="#f3dcb5">${esc(G.layerName(i))} · ${(i + 1) * 40} m · ${esc(o.n)}</text>
-        ${open ? '' : `<text x="10" y="${y + 34}" font-size="11" fill="#ff8a80">🔒 ${esc(G.actReq({ type: 'mine', i }) || '')}</text>`}
-        ${open ? `<circle cx="${shaftX - 30}" cy="${y + 14}" r="3" fill="#ffcf6b"><animate attributeName="opacity" values="1;.4;1" dur="1.7s" repeatCount="indefinite"/></circle>` : ''}`;
-      (where[i] || []).forEach(([nm, me, bl], k) => { g += dwarf(40 + k * 34, y + LH - 22, me, !!bl, true) + `<text x="${40 + k * 34}" y="${y + LH - 36}" text-anchor="middle" font-size="8" fill="#fff">${esc(nm)}</text>`; });
-      g += `<rect x="${shaftX - 24}" y="${y + LH - 20}" width="16" height="6" fill="#5a4330"/></g>`;
+    // kleiner Zwerg im Stil des Stollenbilds (Helm mit Lampe, Bart, Spitzhacke)
+    const dwarf = (x, y, me, warn, tool) => `<g transform="translate(${x},${y})">
+      <rect x="-5" y="2" width="4" height="7" rx="1" fill="#3b2a1f"/><rect x="1" y="2" width="4" height="7" rx="1" fill="#3b2a1f"/>
+      <path d="M-7,3 Q-7,-8 -2,-10 H2 Q7,-8 7,3 Z" fill="${me ? '#3d6fb4' : '#7a4524'}" stroke="#2a160a" stroke-width=".8"/>
+      <rect x="-7" y="-2" width="14" height="2" fill="#2b1a10"/>
+      <circle cx="0" cy="-14" r="5" fill="#e0b088"/>
+      <path d="M-5,-14 Q-5,-4 0,-2 Q5,-4 5,-14 Q2,-11 0,-11 Q-2,-11 -5,-14Z" fill="${me ? '#e9b64b' : '#c9732e'}"/>
+      <path d="M-6,-16 Q-6,-22 0,-22 Q6,-22 6,-16Z" fill="#8a9098" stroke="#3c4046" stroke-width=".8"/>
+      <circle cx="0" cy="-20" r="1.6" fill="#ffe08a"/>
+      ${tool ? `<g><animateTransform attributeName="transform" type="rotate" values="20 6 -8;-35 6 -8;20 6 -8" dur="${0.8 + Math.random() * .4}s" repeatCount="indefinite"/>
+        <line x1="5" y1="-7" x2="14" y2="-16" stroke="#7a5130" stroke-width="2" stroke-linecap="round"/>${tool === 'mine' ? '<path d="M10,-21 Q15,-18 18,-12" stroke="#9aa1a8" stroke-width="2.2" fill="none"/>' : '<rect x="11" y="-20" width="6" height="5" rx="1" fill="#7d8389"/>'}</g>` : ''}
+      ${warn ? '<text x="7" y="-22" font-size="9">⚠️</text>' : ''}</g>`;
+    const label = (x, y, t, fill, anchor) => `<text x="${x}" y="${y}" font-family="Georgia,serif" font-size="11" fill="${fill || '#f3dcb5'}" text-anchor="${anchor || 'start'}" style="paint-order:stroke" stroke="#000a" stroke-width="2.5">${esc(t)}</text>`;
+    let g = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;border-radius:14px" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="ovSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140f1f"/><stop offset=".55" stop-color="#3a2a3a"/><stop offset="1" stop-color="#a0603a"/></linearGradient>
+        <linearGradient id="ovRock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2a1d"/><stop offset=".3" stop-color="#2a1d14"/><stop offset="1" stop-color="#0e0906"/></linearGradient>
+        <radialGradient id="ovLamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".5"/><stop offset="1" stop-color="#ffcf7a" stop-opacity="0"/></radialGradient>
+        <radialGradient id="ovFire" cx=".5" cy=".9" r=".9"><stop offset="0" stop-color="#fff2a8"/><stop offset=".4" stop-color="#ff9a2e"/><stop offset="1" stop-color="#c2360f"/></radialGradient>
+        <linearGradient id="ovTun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a110b"/><stop offset="1" stop-color="#2b1e14"/></linearGradient>
+      </defs>
+      <rect width="${W}" height="${SURF}" fill="url(#ovSky)"/>
+      ${[[30, 20], [80, 44], [140, 16], [210, 38], [260, 12], [300, 50], [120, 60]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1" fill="#fff" opacity=".7"/>`).join('')}
+      <circle cx="300" cy="40" r="13" fill="#f3e2b0" opacity=".9"/><circle cx="295" cy="37" r="13" fill="#3a2a3a" opacity=".25"/>
+      <path d="M-10,${SURF - 40} L50,${SURF - 110} L90,${SURF - 80} L170,${SURF - 190} L240,${SURF - 100} L300,${SURF - 140} L370,${SURF - 60} V${SURF} H-10Z" fill="#2a2230"/>
+      <path d="M150,${SURF - 163} L170,${SURF - 190} L190,${SURF - 163} L180,${SURF - 168} L170,${SURF - 158} L160,${SURF - 168}Z" fill="#e8e2d8" opacity=".85"/>
+      <path d="M-10,${SURF - 30} L40,${SURF - 70} L110,${SURF - 50} L200,${SURF - 95} L280,${SURF - 55} L370,${SURF - 80} V${SURF} H-10Z" fill="#1f2a22"/>
+      ${[[12, 0], [26, 6], [312, 2], [300, 8], [146, 4]].map(([x, d]) => `<path d="M${x},${SURF - 24 + d} l8,-26 l8,26z" fill="#18301f"/>`).join('')}
+      <rect y="${SURF - 22}" width="${W}" height="22" fill="#2f3d24"/><rect y="${SURF - 22}" width="${W}" height="3" fill="#44582f"/>
+      <rect y="${SURF}" width="${W}" height="${H - SURF}" fill="url(#ovRock)"/>`;
+    // Gesteinsstruktur
+    for (let k = 0; k < Math.floor((H - SURF) / 26); k++) {
+      const y = SURF + 10 + k * 26 + ((k * 37) % 13), x = (k * 83) % (SX - 40);
+      g += `<path d="M${x},${y} q12,-6 24,0 q-10,8 -24,0Z" fill="#000" opacity=".18"/><path d="M${(x + 140) % (SX - 30)},${y + 12} l18,-3 l10,5 l-14,4Z" fill="#4a3a2c" opacity=".35"/>`;
     }
-    way(s.trip, 'Du', true, 0); way(s.amTrip, '👑', false, 1);   // zuletzt zeichnen, damit sie vorne sind
-    g += `<text x="10" y="${H - 10}" font-size="10" fill="#9c8a70">… tiefer ist noch unerforschtes Gestein</text></svg>`;
+    // Zwergenhalle
+    const B = [['lager', 4], ['taverne', 54], ['bibliothek', 104], ['zunft', 154], ['holz', 204], ['fischerei', 256]];
+    const deco = (k, x, y) => ({
+      lager: `<rect x="${x + 6}" y="${y - 14}" width="10" height="10" fill="#8a6a3e" stroke="#3a2a14"/><rect x="${x + 28}" y="${y - 12}" width="10" height="8" fill="#8a6a3e" stroke="#3a2a14"/>`,
+      taverne: `<ellipse cx="${x + 40}" cy="${y - 5}" rx="5" ry="6" fill="#7a4a24" stroke="#3a2010"/><line x1="${x + 35}" y1="${y - 7}" x2="${x + 45}" y2="${y - 7}" stroke="#2a1a10"/>`,
+      bibliothek: `<rect x="${x + 16}" y="${y - 28}" width="12" height="9" fill="#ffcf7a" opacity=".85"/><line x1="${x + 19}" y1="${y - 28}" x2="${x + 19}" y2="${y - 19}" stroke="#7a4a24"/><line x1="${x + 24}" y1="${y - 28}" x2="${x + 24}" y2="${y - 19}" stroke="#7a4a24"/>`,
+      zunft: `<rect x="${x + 21}" y="${y - 50}" width="2" height="14" fill="#5a4330"/><path d="M${x + 23},${y - 50} l10,4 l-10,4Z" fill="#c33"/>`,
+      holz: `<g fill="#9a6a3a" stroke="#3a2010" stroke-width=".8"><circle cx="${x + 40}" cy="${y - 4}" r="3.5"/><circle cx="${x + 46}" cy="${y - 4}" r="3.5"/><circle cx="${x + 43}" cy="${y - 10}" r="3.5"/></g><path d="M${x - 8},${y} l7,-24 l7,24z" fill="#1d3a24"/>`,
+      fischerei: `<ellipse cx="${x + 30}" cy="${y + 12}" rx="28" ry="6" fill="#2b5c7a"/><rect x="${x + 36}" y="${y + 4}" width="16" height="2.5" fill="#6a4a2a"/><path d="M${x + 22},${y + 12} q6,4 12,0" stroke="#8a6a3e" stroke-width="3" fill="none"/>`,
+    })[k] || '';
+    if (G.researched('zwergenhalle')) {
+      B.forEach(([k, x]) => {
+        const hb = G.HALL.find(h => h.key === k); if (!hb) return;
+        const L = G.hallLv(k), building = s.build && s.build.key === k, y = SURF - 22;
+        if (!L && !building) {
+          g += `<g data-a="ovh" style="cursor:pointer" opacity=".45"><path d="M${x + 2},${y} V${y - 26} L${x + 22},${y - 44} L${x + 42},${y - 26} V${y}" fill="none" stroke="#d9c7a3" stroke-dasharray="3 3"/>${label(x + 22, y - 8, hb.icon, '#fff', 'middle')}</g>`;
+          return;
+        }
+        g += `<g data-a="ovh" style="cursor:pointer">
+          ${deco(k, x, y)}
+          <rect x="${x + 2}" y="${y - 10}" width="40" height="10" fill="#6b6460" stroke="#2a2420"/>
+          <path d="M${x + 6},${y - 10} h8 M${x + 20},${y - 10} v10 M${x + 30},${y - 5} h10" stroke="#4a4440" stroke-width=".8"/>
+          <rect x="${x + 4}" y="${y - 30}" width="36" height="20" fill="#7a5a3a" stroke="#2a1a10"/>
+          <path d="M${x},${y - 30} L${x + 22},${y - 48} L${x + 44},${y - 30}Z" fill="#5a2e1c" stroke="#2a1a10"/>
+          <path d="M${x + 6},${y - 33} L${x + 22},${y - 45} L${x + 38},${y - 33}" stroke="#7a3e26" stroke-width="1" fill="none"/>
+          ${k !== 'bibliothek' ? `<rect x="${x + 9}" y="${y - 25}" width="8" height="7" fill="#ffcf7a"><animate attributeName="opacity" values=".95;.7;.95" dur="${2 + (x % 7) / 3}s" repeatCount="indefinite"/></rect>` : ''}
+          <rect x="${x + 25}" y="${y - 22}" width="9" height="12" rx="4" fill="#3a2414"/>
+          <rect x="${x + 12}" y="${y - 58}" width="20" height="11" rx="2" fill="#8a6a3e" stroke="#3a2a14"/>
+          <text x="${x + 22}" y="${y - 49.5}" text-anchor="middle" font-size="8.5" font-family="Georgia,serif" fill="#1a120c">${hb.icon}${L}</text>
+          ${building ? `<g stroke="#c9a46a" stroke-width="1.5"><line x1="${x}" y1="${y}" x2="${x}" y2="${y - 52}"/><line x1="${x + 44}" y1="${y}" x2="${x + 44}" y2="${y - 52}"/><line x1="${x}" y1="${y - 26}" x2="${x + 44}" y2="${y - 26}"/><line x1="${x}" y1="${y}" x2="${x + 44}" y2="${y - 26}"/></g>
+            <rect x="${x}" y="${y + 4}" width="44" height="4" rx="2" fill="#0009"/><rect x="${x}" y="${y + 4}" width="${44 * Math.min(1, s.build.t / s.build.dur)}" height="4" rx="2" fill="#e9b64b"/>` : ''}
+        </g>`;
+      });
+    } else g += label(170, SURF - 40, 'Hier entsteht einmal die Zwergenhalle', '#f3dcb5', 'middle');
+    // Förderturm & Schacht
+    g += `<g><line x1="${SX - 16}" y1="${SURF - 22}" x2="${SX - 4}" y2="${SURF - 78}" stroke="#6a4423" stroke-width="4"/><line x1="${SX + 16}" y1="${SURF - 22}" x2="${SX + 4}" y2="${SURF - 78}" stroke="#6a4423" stroke-width="4"/>
+      <line x1="${SX - 12}" y1="${SURF - 46}" x2="${SX + 12}" y2="${SURF - 46}" stroke="#5b3a1e" stroke-width="3"/>
+      <g transform="translate(${SX},${SURF - 80})"><circle r="10" fill="none" stroke="#8a6a3e" stroke-width="3"/><g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="4s" repeatCount="indefinite"/><line x1="-10" y1="0" x2="10" y2="0" stroke="#8a6a3e" stroke-width="2"/><line x1="0" y1="-10" x2="0" y2="10" stroke="#8a6a3e" stroke-width="2"/></g></g></g>
+      <rect x="${SX - 9}" y="${SURF - 22}" width="18" height="${H - SURF - 10}" fill="#0b0705"/>
+      <rect x="${SX - 11}" y="${SURF - 22}" width="3" height="${H - SURF - 10}" fill="#5b3a1e"/><rect x="${SX + 8}" y="${SURF - 22}" width="3" height="${H - SURF - 10}" fill="#5b3a1e"/>
+      <g><animateTransform attributeName="transform" type="translate" values="0,0;0,${66 + best * LH};0,0" dur="9s" repeatCount="indefinite"/>
+        <line x1="${SX}" y1="${SURF - 80}" x2="${SX}" y2="${SURF - 10}" stroke="#aaa" stroke-width="1"/>
+        <rect x="${SX - 7}" y="${SURF - 10}" width="14" height="12" fill="#8a6a3e" stroke="#3a2a14"/><rect x="${SX - 5}" y="${SURF - 14}" width="10" height="5" fill="${G.ore(best).c}"/></g>`;
+    // Werkstatt
+    const wy = SURF + 8;
+    g += `<g><path d="M8,${wy + 46} V${wy + 14} Q8,${wy + 2} 22,${wy + 2} H${SX - 30} Q${SX - 18},${wy + 2} ${SX - 18},${wy + 14} V${wy + 46}Z" fill="url(#ovTun)" stroke="#120c08" stroke-width="2"/>
+      <path d="M40,${wy + 46} V${wy + 22} Q52,${wy + 10} 64,${wy + 22} V${wy + 46}Z" fill="#5a4d42" stroke="#2a221c"/><path d="M45,${wy + 46} V${wy + 28} Q52,${wy + 18} 59,${wy + 28} V${wy + 46}Z" fill="url(#ovFire)"><animate attributeName="opacity" values="1;.75;1" dur="1.3s" repeatCount="indefinite"/></path>
+      <path d="M86,${wy + 36} H108 Q112,${wy + 36} 112,${wy + 40} L102,${wy + 41} V${wy + 46} H92 V${wy + 41} Q86,${wy + 41} 86,${wy + 36}Z" fill="#55565e"/>
+      <circle cx="${SX - 50}" cy="${wy + 36}" r="9" fill="#8a8f96" stroke="#3a3d40" stroke-width="2"><animateTransform attributeName="transform" type="rotate" from="0 ${SX - 50} ${wy + 36}" to="360 ${SX - 50} ${wy + 36}" dur="2s" repeatCount="indefinite"/></circle>
+      ${label(14, wy + 16, 'Werkstatt')}</g>`;
+    shop.forEach(([nm, me, t, bl], k) => { const x = 130 + k * 32; g += dwarf(x, wy + 37, me, !!bl, t === 'mine' ? 'mine' : 'ham') + `<text x="${x}" y="${wy + 14}" text-anchor="middle" font-size="7.5" fill="#f3dcb5">${esc(nm)}</text>`; });
+    // Sohlen als Stollen
+    for (let i = 0; i < nL; i++) {
+      const o = G.ore(i), y = SURF + 66 + i * LH, open = i <= best, sel = OVSEL === i, ty = y + 26, th = 40;
+      g += `<g data-a="ovl" data-i="${i}" style="cursor:pointer">`;
+      // Erzadern im Fels
+      for (let k = 0; k < 6; k++) { const vx = 20 + ((i * 53 + k * 61) % (SX - 60)), vy = y + 6 + ((k * 29 + i * 11) % 14) + (k % 2 ? th + 26 : 0);
+        g += `<path d="M${vx},${vy} l7,-3 l6,4 l-5,4 l-8,-1Z" fill="${o.c}" opacity="${open ? .85 : .35}" stroke="#0006" stroke-width=".6"/>`; }
+      if (open) {
+        g += `<path d="M10,${ty + th} V${ty + 8} Q10,${ty} 20,${ty} H${SX - 12} V${ty + th}Z" fill="url(#ovTun)" stroke="${sel ? '#e9b64b' : '#0d0805'}" stroke-width="${sel ? 2 : 1.5}"/>
+          <rect x="10" y="${ty + th - 4}" width="${SX - 22}" height="4" fill="#0d0805"/>
+          <line x1="14" y1="${ty + th - 6}" x2="${SX - 14}" y2="${ty + th - 6}" stroke="#6b6460" stroke-width="1.2"/>`;
+        for (let bx = 26; bx < SX - 20; bx += 58) g += `<rect x="${bx}" y="${ty + 2}" width="4" height="${th - 6}" fill="#5b3a1e"/><rect x="${bx - 6}" y="${ty}" width="16" height="4" fill="#6a4423"/>`;
+        const lx = SX - 48;
+        g += `<circle cx="${lx}" cy="${ty + 12}" r="22" fill="url(#ovLamp)"><animate attributeName="opacity" values="1;.6;1" dur="${1.4 + i % 3 * .3}s" repeatCount="indefinite"/></circle>
+          <rect x="${lx - 3}" y="${ty + 7}" width="6" height="8" rx="1.5" fill="#ffcc66" stroke="#3a2a1c"/>
+          <g transform="translate(${SX - 90},${ty + th - 10})"><rect x="-9" y="-7" width="18" height="8" fill="#5a4330" stroke="#2a1a10"/><rect x="-7" y="-10" width="14" height="4" fill="${o.c}"/><circle cx="-5" cy="2" r="2" fill="#222"/><circle cx="5" cy="2" r="2" fill="#222"/></g>`;
+      } else {
+        g += `<path d="M10,${ty + th} V${ty + 8} Q10,${ty} 20,${ty} H70 L60,${ty + th}Z" fill="#0d0805" stroke="#1a110b"/>
+          <path d="M40,${ty + th} l10,-14 l12,4 l8,10Z M58,${ty + th} l8,-10 l10,6 l4,4Z" fill="#4a3a2c"/>`;
+      }
+      g += label(14, y + 16, G.layerName(i) + ' · ' + (i + 1) * 40 + ' m · ' + o.n, open ? '#f3dcb5' : '#9c8a70');
+      if (!open) g += label(84, ty + 26, '🔒 ' + (G.actReq({ type: 'mine', i }) || ''), '#ff8a80');
+      (where[i] || []).forEach(([nm, me, bl], k) => { const x = 44 + k * 40; g += dwarf(x, ty + th - 11, me, !!bl, 'mine') + `<text x="${x}" y="${ty + 9}" text-anchor="middle" font-size="7.5" fill="#f3dcb5">${esc(nm)}</text>`; });
+      g += `<rect x="${SX - 12}" y="${ty + th - 4}" width="12" height="4" fill="#5b3a1e"/></g>`;
+    }
+    const way = (t, nm, me, row) => { if (!t) return; const p = Math.min(1, t.t / t.dur), q = p < .5 ? p * 2 : 2 - p * 2, x = 20 + q * 270 + row * 6;
+      g += dwarf(x, SURF - 4, me, false, null) + label(x, SURF + 9 + row * 10, nm + ' → ' + ({ haendler: 'Händler', koenig: 'König', halle: 'Halle', lager: 'Lager' }[t.dest || 'koenig'] || ''), '#fff', 'middle'); };
+    way(s.trip, 'Du', true, 0); way(s.amTrip, '👑', false, 1);
+    g += label(14, H - 12, '… tiefer liegt unerforschtes Gestein', '#7a6a55') + `</svg>`;
     let info = '';
     if (OVSEL != null) {
       const o = G.ore(OVSEL), ws = (where[OVSEL] || []).map(x => x[0]), req = G.actReq({ type: 'mine', i: OVSEL });
@@ -1597,7 +1656,7 @@
         <div class="small" style="margin-top:4px">${ws.length ? '⛏️ ' + ws.map(esc).join(', ') : 'Gerade arbeitet hier niemand.'}</div></div>`;
     }
     openModal(`<div class="sheethead"><h2>🗺️ Übersicht</h2></div>${info}<div id="ovwrap">${g}</div>`);
-    if (OVJUMP) { OVJUMP = false; const me = s.slots[0].act, i = me && me.type === 'mine' ? me.i : 0; const sh = $('#sheet'); const svg = sh.querySelector('svg'); if (svg) { const sc = svg.getBoundingClientRect().width / W; sh.scrollTop = Math.max(0, (SURF + 40 + i * LH) * sc - 160); } }
+    if (OVJUMP) { OVJUMP = false; const me = s.slots[0].act, i = me && me.type === 'mine' ? me.i : 0; const sh = $('#sheet'); const svg = sh.querySelector('svg'); if (svg) { const sc = svg.getBoundingClientRect().width / W; sh.scrollTop = Math.max(0, (SURF + 66 + i * LH) * sc - 160); } }
   }
   function gemKeepModal(id) {
     const s = S(), f = G.FIND_BY[id], cur = s.gemKeep && s.gemKeep[id];
