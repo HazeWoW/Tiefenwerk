@@ -150,6 +150,7 @@
         ${sceneSvg(me.act)}
         <div class="tag">${G.layerName(a.i)} · <b>${depth} m</b> · ${esc(o.n)}</div>
         <div class="zzz">z<small>z</small>z</div>
+        <button class="ovbtn" data-a="overview">🗺️ Übersicht</button>
       </div>
       <div class="card status">
         <div class="row">
@@ -1520,6 +1521,84 @@
     openModal(h);
   }
 
+  /* ---------- 🗺️ Übersicht: Schnitt durch den Berg ---------- */
+  let OVSEL = null, OVJUMP = false;
+  function overviewModal() {
+    const s = S(), W = 360, SURF = 230, LH = 74, best = G.bestOre(), nL = best + 2;
+    const H = SURF + 40 + nL * LH + 30;
+    // wer ist wo?
+    const where = {};   // Sohle -> [Namen]
+    const shop = [];    // Werkstatt (schmelzen/schmieden/schleifen)
+    s.slots.forEach((sl, i) => {
+      const nm = i === 0 ? 'Du' : sl.name, a = sl.act;
+      if (i === 0 && s.trip) return;
+      if (!a) return;
+      if (a.type === 'mine') (where[a.i] = where[a.i] || []).push([nm, i === 0, sl.block]);
+      else shop.push([nm, i === 0, a.type, sl.block]);
+    });
+    const dwarf = (x, y, me, warn, anim) => `<g transform="translate(${x},${y})">${anim ? `<g><animateTransform attributeName="transform" type="rotate" values="0 6 4;-25 6 4;0 6 4" dur="0.9s" repeatCount="indefinite"/><line x1="6" y1="4" x2="15" y2="-4" stroke="#bbb" stroke-width="2"/><path d="M12,-7 l6,4" stroke="#999" stroke-width="2.5"/></g>` : ''}
+      <circle cx="0" cy="-6" r="5" fill="${me ? '#ffd56b' : '#e8c39a'}"/><path d="M-5,-9 q5,-6 10,0" fill="${me ? '#e8b84a' : '#c33'}"/><path d="M-4,-3 q4,9 8,0" fill="#ddd"/>
+      <rect x="-5" y="0" width="10" height="11" rx="2" fill="${me ? '#3d6fb4' : '#6a4a32'}"/>${warn ? '<text x="8" y="-8" font-size="10">⚠️</text>' : ''}</g>`;
+    let g = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;border-radius:12px">
+      <defs><linearGradient id="ovsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b4a"/><stop offset="1" stop-color="#5a6f8f"/></linearGradient>
+      <linearGradient id="ovrock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b2d22"/><stop offset="1" stop-color="#120c08"/></linearGradient></defs>
+      <rect width="${W}" height="${SURF}" fill="url(#ovsky)"/>
+      <circle cx="320" cy="34" r="12" fill="#f3e7b5" opacity=".85"/>
+      <path d="M0,${SURF - 60} L60,${SURF - 120} L120,${SURF - 80} L190,${SURF - 150} L270,${SURF - 90} L${W},${SURF - 130} L${W},${SURF} L0,${SURF}Z" fill="#2c3a2e"/>
+      <rect y="${SURF - 18}" width="${W}" height="18" fill="#3e5a34"/>
+      <rect y="${SURF}" width="${W}" height="${H - SURF}" fill="url(#ovrock)"/>`;
+    // Zwergenhalle: Gebäude nebeneinander an der Oberfläche
+    const B = [['lager', 6, '#8a6a45'], ['taverne', 54, '#9b5b34'], ['bibliothek', 102, '#5b6f9b'], ['zunft', 150, '#8b7a3a'], ['holz', 198, '#7a5a35'], ['fischerei', 264, '#4f7a8f']];
+    if (G.researched('zwergenhalle')) {
+      B.forEach(([k, x, c]) => {
+        const hb = G.HALL.find(h => h.key === k); if (!hb) return;
+        const L = G.hallLv(k), building = s.build && s.build.key === k, y = SURF - 18;
+        if (k === 'holz') g += `<g opacity="${L ? 1 : .35}"><path d="M${x + 52},${y} l10,-34 l10,34z" fill="#2f5a2a"/><path d="M${x + 58},${y} l8,-26 l8,26z" fill="#3c6b33"/></g>`;
+        if (k === 'fischerei') g += `<ellipse cx="${x + 34}" cy="${y + 10}" rx="34" ry="7" fill="#2b5c7a" opacity="${L ? .9 : .35}"/>`;
+        g += `<g data-a="ovh" style="cursor:pointer" opacity="${L || building ? 1 : .3}">
+          <rect x="${x}" y="${y - 34}" width="44" height="34" fill="${L ? c : 'none'}" stroke="${L ? '#1a120c' : '#d9c7a3'}" stroke-dasharray="${L ? '' : '3 3'}" rx="2"/>
+          <path d="M${x - 4},${y - 34} L${x + 22},${y - 52} L${x + 48},${y - 34}Z" fill="${L ? '#5a3a22' : 'none'}" stroke="${L ? '#1a120c' : '#d9c7a3'}" stroke-dasharray="${L ? '' : '3 3'}"/>
+          <text x="${x + 22}" y="${y - 12}" text-anchor="middle" font-size="15">${hb.icon}</text>
+          ${L ? `<text x="${x + 22}" y="${y - 38}" text-anchor="middle" font-size="9" fill="#f3dcb5">${L}</text>` : ''}
+          ${building ? `<path d="M${x},${y} l44,-34 M${x + 44},${y} l-44,-34" stroke="#d9a24a" stroke-width="1.5"/><rect x="${x}" y="${y + 2}" width="44" height="4" fill="#0008"/><rect x="${x}" y="${y + 2}" width="${44 * Math.min(1, s.build.t / s.build.dur)}" height="4" fill="#e8b84a"/>` : ''}</g>`;
+      });
+    } else g += `<text x="180" y="${SURF - 60}" text-anchor="middle" font-size="11" fill="#f3dcb5" opacity=".8">Zwergenhalle noch nicht erforscht</text>`;
+    // Unterwegs (du / Auftragsmeister)
+    const way = (t, nm, me, row) => { if (!t) return; const p = Math.min(1, t.t / t.dur), q = p < .5 ? p * 2 : 2 - p * 2, x = 20 + q * 280 + row * 6;
+      g += `${dwarf(x, SURF - 8, me, false, false)}<text x="${x}" y="${SURF + 4 + row * 10}" text-anchor="middle" font-size="9" fill="#fff">${esc(nm)} → ${esc({ haendler: 'Händler', koenig: 'König', halle: 'Halle', lager: 'Lager' }[t.dest || 'koenig'] || '')}</text>`; };
+    // Schacht
+    const shaftX = 330;
+    g += `<rect x="${shaftX - 8}" y="${SURF - 30}" width="16" height="${H - SURF}" fill="#0d0907" stroke="#5a4330"/>
+      <path d="M${shaftX - 14},${SURF - 30} l14,-16 l14,16" fill="none" stroke="#6a4a32" stroke-width="3"/>
+      <rect x="${shaftX - 6}" y="${SURF}" width="12" height="10" fill="#b08a5a"><animate attributeName="y" values="${SURF};${SURF + 40 + best * LH};${SURF}" dur="8s" repeatCount="indefinite"/></rect>`;
+    // Werkstatt unter Tage
+    g += `<g transform="translate(0,${SURF + 6})"><rect x="8" y="0" width="${shaftX - 24}" height="30" fill="#2a1d14" rx="4"/>
+      <text x="16" y="19" font-size="11" fill="#f3dcb5">🔥⚒️💍 Werkstatt</text>`;
+    shop.forEach(([nm, me, t, bl], k) => { g += dwarf(150 + k * 30, 24, me, !!bl, true); });
+    g += `</g>`;
+    // Sohlen
+    for (let i = 0; i < nL; i++) {
+      const o = G.ore(i), y = SURF + 40 + i * LH, open = i <= best, sel = OVSEL === i;
+      g += `<g data-a="ovl" data-i="${i}" style="cursor:pointer">
+        <rect x="0" y="${y}" width="${shaftX - 8}" height="${LH - 6}" fill="${open ? o.c : '#1a1310'}" opacity="${open ? .55 : .9}" stroke="${sel ? '#e8b84a' : 'none'}" stroke-width="2"/>
+        <rect x="8" y="${y + LH - 26}" width="${shaftX - 24}" height="16" fill="${open ? '#0006' : 'none'}" rx="3"/>
+        <text x="10" y="${y + 16}" font-size="11" fill="#f3dcb5">${esc(G.layerName(i))} · ${(i + 1) * 40} m · ${esc(o.n)}</text>
+        ${open ? '' : `<text x="10" y="${y + 34}" font-size="11" fill="#ff8a80">🔒 ${esc(G.actReq({ type: 'mine', i }) || '')}</text>`}
+        ${open ? `<circle cx="${shaftX - 30}" cy="${y + 14}" r="3" fill="#ffcf6b"><animate attributeName="opacity" values="1;.4;1" dur="1.7s" repeatCount="indefinite"/></circle>` : ''}`;
+      (where[i] || []).forEach(([nm, me, bl], k) => { g += dwarf(40 + k * 34, y + LH - 22, me, !!bl, true) + `<text x="${40 + k * 34}" y="${y + LH - 36}" text-anchor="middle" font-size="8" fill="#fff">${esc(nm)}</text>`; });
+      g += `<rect x="${shaftX - 24}" y="${y + LH - 20}" width="16" height="6" fill="#5a4330"/></g>`;
+    }
+    way(s.trip, 'Du', true, 0); way(s.amTrip, '👑', false, 1);   // zuletzt zeichnen, damit sie vorne sind
+    g += `<text x="10" y="${H - 10}" font-size="10" fill="#9c8a70">… tiefer ist noch unerforschtes Gestein</text></svg>`;
+    let info = '';
+    if (OVSEL != null) {
+      const o = G.ore(OVSEL), ws = (where[OVSEL] || []).map(x => x[0]), req = G.actReq({ type: 'mine', i: OVSEL });
+      info = `<div class="card small" style="margin-bottom:8px"><b>${esc(G.layerName(OVSEL))} · ${esc(o.n)}</b><div class="muted small">${req ? '🔒 ' + esc(req) : 'ab Bergbau ' + (o.lvl + (o.m || 0))} · Wert ${fmt(o.v)} Gold${o.noBar ? '' : ' · Barren: ' + esc(o.bar)}</div>
+        <div class="small" style="margin-top:4px">${ws.length ? '⛏️ ' + ws.map(esc).join(', ') : 'Gerade arbeitet hier niemand.'}</div></div>`;
+    }
+    openModal(`<div class="sheethead"><h2>🗺️ Übersicht</h2></div>${info}<div id="ovwrap">${g}</div>`);
+    if (OVJUMP) { OVJUMP = false; const me = s.slots[0].act, i = me && me.type === 'mine' ? me.i : 0; const sh = $('#sheet'); const svg = sh.querySelector('svg'); if (svg) { const sc = svg.getBoundingClientRect().width / W; sh.scrollTop = Math.max(0, (SURF + 40 + i * LH) * sc - 160); } }
+  }
   function gemKeepModal(id) {
     const s = S(), f = G.FIND_BY[id], cur = s.gemKeep && s.gemKeep[id];
     openModal(`<div class="sheethead"><h2>Steine behalten</h2></div>
@@ -1722,6 +1801,9 @@
       case 'gkclear': { if (s.gemKeep) delete s.gemKeep[d.id]; G.bump(); closeModal(); break; }
       case 'ressel': { s.res = s.res || {}; s.res[d.r] = s.res[d.r] || { xp: 0, prog: 0, sel: null }; s.res[d.r].sel = d.i === '' ? null : +d.i; s.res[d.r].prog = 0; G.bump(); break; }
       case 'prov': { const r = G.provSwitch(d.m); toastR(r, '🍲 Proviant: ' + (d.m === 'tempo' ? 'Tempo' : 'Gehilfen-EP')); break; }
+      case 'overview': OVSEL = null; OVJUMP = true; overviewModal(); break;
+      case 'ovl': OVSEL = OVSEL === +d.i ? null : +d.i; overviewModal(); break;
+      case 'ovh': closeModal(); tab = 'halle'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'halle')); window.scrollTo(0, 0); render('top'); break;
       case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
       case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r === 'wait') { closeModal(); toast('⏳ Auf die Warteliste gesetzt'); } else if (r) toast(esc(r), 'warn'); else closeModal(); break; }
@@ -1812,7 +1894,7 @@
   pickModal = regModal(pickModal); masteryModal = regModal(masteryModal); einsatzModal = regModal(einsatzModal); fachModal = regModal(fachModal);
   qCondModal = regModal(qCondModal); goalPickModal = regModal(goalPickModal); goalAmountModal = regModal(goalAmountModal); lagerModal = regModal(lagerModal);
   chainPickModal = regModal(chainPickModal); chainModal = regModal(chainModal); equipModal = regModal(equipModal); gemModal = regModal(gemModal);
-  minModal = regModal(minModal); purchase = regModal(purchase); gemKeepModal = regModal(gemKeepModal);
+  minModal = regModal(minModal); purchase = regModal(purchase); gemKeepModal = regModal(gemKeepModal); overviewModal = regModal(overviewModal);
   setInterval(loop, 250);
   document.addEventListener('visibilitychange', () => { if (document.hidden) G.save(); else loop(); });
   window.addEventListener('pagehide', () => G.save());
