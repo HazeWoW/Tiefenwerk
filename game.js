@@ -23,6 +23,11 @@ const DEFAULTS = {
   schleifZeit: 80,       // Schleifen: Sekunden für den ersten Stein (Quarz)
   schleifAnstieg: 1.28,  // Schleifen: Faktor je höherem Stein
   schleifEPBedarf: 0.05, // Schleifen braucht nur diesen Anteil der EP (Rohsteine sind selten); Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP
+  holzTempo: 1,        // Holzfäller: Tempo-Faktor
+  fischTempo: 1,       // Fischer: Tempo-Faktor
+  gebBonus: 0.05,      // Holzhütte/Fischerei: Tempo je Gebäudestufe
+  provBonus: 0.10,     // Proviant: Bonus (Tempo oder Gehilfen-EP)
+  provUmschaltH: 24,   // Proviant: so viele Stunden zwischen zwei Umschaltungen
   fasJe: 0.10,        // Fassung: Bonus auf den Grundwert je passendem Sockel
   fasKomplett: 0.10,  // Fassung: zusätzlicher Bonus, wenn alle Sockel passen
   transMin: 2,         // Transport: jede Fahrt dauert mindestens so viele Sekunden (dafür mehr Stück pro Fahrt)
@@ -38,7 +43,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.7.3';
+  const VERSION = '1.8.0';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -134,7 +139,7 @@ const G = (() => {
   const TREASURE = FINDS.concat(CUTS);
   const cutTime = i => set('schleifZeit') * Math.pow(set('schleifAnstieg'), i);
   const cutXp = i => Math.round(10 * Math.pow(1.35, i));
-  const P = t => ({ mine: 'o', smelt: 'b', smith: 'w', cut: 'c' })[t];
+  const P = t => ({ mine: 'o', smelt: 'b', smith: 'w', cut: 'c', fish: 'p' })[t];
 
   /* ---------- Ausrüstung ---------- */
   const EQ_SLOTS = [['helm', 'Helm', '⛑️', 8, { find: 0.03 }], ['ruestung', 'Rüstung', '🛡️', 15, { xp: 0.02 }], ['hose', 'Hose', '👖', 12, { cap: 0.03 }],
@@ -144,6 +149,20 @@ const G = (() => {
   const baseSockets = t => t < 0 ? 0 : t < 3 ? 1 : t < 6 ? 2 : 3;   // Sockel mit Wunschstein (Fassung)
   const eqSockets = t => baseSockets(t) + (t >= 0 && advLv('runenschmiede') ? 1 : 0);
   // Steinbünde: bestimmte Steine irgendwo in der Ausrüstung geben einen Zusatzbonus
+  /* ---------- Holz & Fisch (je 1 eigener Gehilfe in der Zwergenhalle) ---------- */
+  const WOOD = [
+    { n: 'Fichte', lvl: 1, t: 12, v: 6, xp: 10, c: '#c9a46a' }, { n: 'Eiche', lvl: 10, t: 16, v: 14, xp: 18, c: '#a8793f' },
+    { n: 'Esche', lvl: 25, t: 22, v: 30, xp: 32, c: '#d8c49a' }, { n: 'Eibe', lvl: 40, t: 30, v: 60, xp: 55, c: '#9b5a3a' },
+    { n: 'Schwarzholz', lvl: 60, t: 40, v: 120, xp: 90, c: '#4a3a33' }, { n: 'Eisenholz', lvl: 80, t: 55, v: 240, xp: 150, c: '#7d8a8f' } ];
+  const FISH = [
+    { n: 'Höhlenbarsch', lvl: 1, t: 14, v: 8, xp: 10, c: '#9fb3c8' }, { n: 'Blindfisch', lvl: 10, t: 18, v: 18, xp: 18, c: '#e9e2d6' },
+    { n: 'Glutforelle', lvl: 25, t: 24, v: 36, xp: 32, c: '#e07a3f' }, { n: 'Kristallaal', lvl: 40, t: 32, v: 70, xp: 55, c: '#8fe0e6' },
+    { n: 'Schattenhecht', lvl: 60, t: 42, v: 140, xp: 90, c: '#5b4d7a' }, { n: 'Tiefenwels', lvl: 80, t: 58, v: 280, xp: 150, c: '#3f6b5a' } ];
+  const RES = { holz: { key: 'holz', list: WOOD, pre: 'h', worker: 'Holzfäller', verb: 'fällt', tempo: 'holzTempo' }, fisch: { key: 'fischerei', list: FISH, pre: 'p', worker: 'Fischer', verb: 'fängt', tempo: 'fischTempo' } };
+  const isRes = id => id && (id[0] === 'h' || id[0] === 'p');
+  const resOf = id => id[0] === 'h' ? RES.holz : RES.fisch;
+  // Holz für späte Werkzeuge/Ausrüstung/Lampen/Hallenstufen: Stufe (Bergbau/Schmieden …) → Holzsorte und Menge
+  function woodFor(lvl, mul) { if (lvl < 55) return null; const wi = Math.min(5, 1 + Math.floor((lvl - 55) / 10)); return ['h' + wi, Math.round((10 + (lvl - 55) / 2) * (mul || 1))]; }
   const BUNDS = [
     { key: 'schuerfer', n: '⛏️ Schürferbund', g: ['c1', 'c4', 'c6'], fx: { find: 0.05, dbl: 0.05 } },
     { key: 'esse', n: '🔥 Essenbund', g: ['c0', 'c3', 'c5'], fx: { smelt: 0.06, craft: 0.06 } },
@@ -254,6 +273,8 @@ const G = (() => {
     { key: 'lager', n: 'Lagerhaus', icon: '📦', lvl: 35, g: 30000, mats: [['b0', 40], ['b2', 30], ['w0', 20]], d: 'Viel Platz außerhalb des Rucksacks. Was dort liegt, wird nie verkauft.' },
     { key: 'taverne', n: 'Taverne', icon: '🍺', lvl: 35, g: 40000, mats: [['w1', 20], ['b0', 40], ['b2', 20]], d: 'Gäste bieten kurze Aufgaben (bis 1 Std) für EP an. Jede Stufe +1 Angebot.' },
     { key: 'bibliothek', n: 'Bibliothek', icon: '📚', lvl: 45, g: 80000, mats: [['w4', 10], ['b4', 30], ['w2', 20]], d: 'Fortgeschrittene Forschungen. Jede Stufe +1 Forschung gleichzeitig.' },
+    { key: 'holz', n: 'Holzhütte', icon: '🪵', lvl: 40, g: 50000, mats: [['b2', 40], ['w1', 20]], d: 'Ein Holzfäller schlägt ununterbrochen Holz und wird dabei besser. Jede Stufe +5 % Tempo und mehr Vorrat.' },
+    { key: 'fischerei', n: 'Fischerei', icon: '🎣', lvl: 45, g: 60000, mats: [['b4', 30], ['w2', 20]], d: 'Ein Fischer fängt ununterbrochen Fisch – Proviant für deine Gehilfen. Jede Stufe +5 % Tempo und mehr Vorrat.' },
     { key: 'zunft', n: 'Zunfthaus', icon: '🏛️', lvl: 40, g: 60000, mats: [['w2', 30], ['w5', 5], ['b5', 10]], d: 'Mehr Tagesaufträge (bis 5), Zunftsiegel und Änderungen am Großauftrag.' },
   ];
   const HELPER_MAT = [['w0', 5], ['w1', 5], ['w2', 5], ['w4', 3], ['w5', 3], ['w6', 3]];
@@ -288,7 +309,7 @@ const G = (() => {
   let S = null;
   let rev = 1;
   let REC = null;
-  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {}, lost() {}, queueDone() {}, bought() {}, built() {}, tavern() {} };
+  const hooks = { levelUp() {}, find() {}, gain() {}, sold() {}, order() {}, prod() {}, autosold() {}, mastery() {}, research() {}, helperUp() {}, weekly() {}, lost() {}, queueDone() {}, bought() {}, built() {}, tavern() {}, resUp() {} };
 
   /* ---------- Hilfen ---------- */
   const set = k => (S && S.settings[k] != null && S.settings[k] !== '' ? +S.settings[k] : DEFAULTS[k]);
@@ -371,6 +392,7 @@ const G = (() => {
     if (_item[id]) return _item[id];
     const k = id[0], i = +id.slice(1);
     let r;
+    if (k === 'h' || k === 'p') { const R = k === 'h' ? WOOD : FISH, x = R[i] || R[R.length - 1]; r = { id, name: x.n, v: x.v, kind: k === 'h' ? 'wood' : 'fish', c: x.c, i, lvl: x.lvl, m: 0, xp: x.xp, skill: null }; _item[id] = r; return r; }
     if (k === 'g' || k === 'f' || k === 'c') { const f = FIND_BY[id]; r = { id, name: f.n, v: f.v, kind: f.kind, c: f.c || '#d9c7a3', i: +id.slice(1), lvl: f.lvl, m: f.m || 0, skill: k === 'c' ? 'schleifen' : null }; }
     else {
       const o = ore(i);
@@ -392,7 +414,7 @@ const G = (() => {
   }
   const priceMult = () => bonus('handeln') * set('preisFaktor') * (1 + 0.01 * S.up.waage) * (1 + eqStats().price) * (S.up.kontor ? 1.25 : 1);
   const sellPrice = id => item(id).v * priceMult() * ('obw'.includes(id[0]) ? mBonus(id).price : 1);
-  const invCount = () => { let n = 0; for (const k in S.inv) n += S.inv[k]; return n; };
+  const invCount = () => { let n = 0; for (const k in S.inv) if (!isRes(k)) n += S.inv[k]; return n; };   // Holz & Fisch liegen in ihren Gebäuden
   function addItem(id, n) {
     if (!S.inv[id]) { S.inv[id] = 0; bump(); }
     S.inv[id] += n;
@@ -455,7 +477,7 @@ const G = (() => {
     const own = sl ? hBonus(sl, CAT[act.type]).speed : bonus(SKILL_OF[CAT[act.type]]) * mBonus(id).speed *
       (act.type === 'mine' ? 1 + e.mine : act.type === 'smelt' ? 1 + e.craft + e.smelt : act.type === 'smith' ? 1 + e.craft : 1);
     const quart = sl && S.up.quartier ? 1 + 0.002 * S.up.quartier * hLevel((sl.hx && sl.hx[CAT[act.type]]) || 0).L : 1;
-    const tempo = set('tempo') * (sl ? 1 + 0.02 * S.up.bier : 1) * own * quart * (REC ? 1 + 0.02 * (S.up.flasche || 0) : 1);
+    const tempo = set('tempo') * (sl ? 1 + 0.02 * S.up.bier : 1) * (sl && provOn('tempo') ? 1 + set('provBonus') : 1) * own * quart * (REC ? 1 + 0.02 * (S.up.flasche || 0) : 1);
     const esse = S.up.esse ? 1.5 : 1;
     if (act.type === 'cut') return cutTime(act.i) / (tempo * (1 + 0.03 * (S.up.schleifrad || 0)) * (1 + 0.1 * advLv('schleifmeisterei')));
     if (act.type === 'mine') return ore(act.i).t / (pick(S.up.hacke).mult * (1 + 0.08 * tal('ahnenhacke')) * (S.up.bohrer ? 1.5 : 1) * (1 + 0.01 * S.up.schleifstein) * (act.i >= 3 ? 1 + 0.01 * (S.up.helmlampe || 0) : 1) * (1 + 0.01 * advLv('tiefenkunde') * act.i) * tempo);
@@ -483,7 +505,7 @@ const G = (() => {
   function helperXp(sl, idx, cat, amt) {
     if (!sl.hx) sl.hx = { abbau: 0, schmelzen: 0, schmieden: 0 };
     const before = hLevel(sl.hx[cat] || 0).L;
-    sl.hx[cat] = (sl.hx[cat] || 0) + amt * set('gehilfenEP') * (1 + 0.1 * advLv('ausbilder')) * (cat === 'schleifen' ? 1 / Math.max(0.001, set('schleifEPBedarf')) : 1);
+    sl.hx[cat] = (sl.hx[cat] || 0) + amt * set('gehilfenEP') * (provOn('ep') ? 1 + set('provBonus') : 1) * (1 + 0.1 * advLv('ausbilder')) * (cat === 'schleifen' ? 1 / Math.max(0.001, set('schleifEPBedarf')) : 1);
     const after = hLevel(sl.hx[cat]).L;
     if (after !== before) { bump(); if (!REC) hooks.helperUp(sl, cat, after, hRank(after) !== hRank(before) ? hRank(after) : ''); }
   }
@@ -653,6 +675,7 @@ const G = (() => {
     return r;
   }
   function free(id) {
+    if (isRes(id)) return S.fsell[id] ? Math.max(0, (S.inv[id] || 0) - reserveOf(id)) : 0;   // Holz/Fisch nur mit 💰
     if (S.keep[id]) return 0;
     return Math.max(0, (S.inv[id] || 0) - reserveOf(id));
   }
@@ -815,7 +838,9 @@ const G = (() => {
     if (!researched('zwergenhalle')) req = 'Forschung Zwergenhalle';
     else if (!reqMet('bergbau', h.lvl)) req = reqText('bergbau', h.lvl);
     const busy = !!S.build || Object.keys(S.pendBuy).some(x => x.startsWith('hall_') && x !== key);
-    return { key, title: h.n, icon: h.icon, d: h.d, L, price: cost(h.g * Math.pow(3, L)), mats: h.mats.map(([id, n]) => M(id, n * (1 + 0.6 * L))), dur: 3600 * Math.pow(1.6, L), req, busy };
+    const mats = h.mats.map(([id, n]) => M(id, n * (1 + 0.6 * L)));
+    if (L >= 2) mats.push(M('h' + Math.min(5, L - 1), 20 * L));   // höhere Stufen brauchen Holz
+    return { key, title: h.n, icon: h.icon, d: h.d, L, price: cost(h.g * Math.pow(3, L)), mats, dur: 3600 * Math.pow(1.6, L), req, busy };
   }
   function tickBuild(dt) {
     const b = S.build; if (!b) return;
@@ -926,6 +951,12 @@ const G = (() => {
       const n = Math.max(3, Math.round(mins * 60 / duration(a, 0) * 0.7 * (1 + 0.3 * helpers)));
       offers.push({ type: a.type, i: a.i, mins, n, xp: Math.round(it.xp * n * 2.5), skill: SKILL_OF[CAT[a.type]] });
     }
+    // Fischerei: manchmal ein Fang-Auftrag für den Fischer (Belohnung: Gold + Fischer-EP)
+    if (hallLv('fischerei') && S.res && S.res.fisch && r() < 0.6) {
+      const i = resPick('fisch'), mins = [20, 30, 45, 60][Math.floor(r() * 4)];
+      const n = Math.max(3, Math.round(mins * 60 / resDur('fisch', i) * 0.85));
+      offers.push({ type: 'fish', i, mins, n, xp: Math.round(FISH[i].xp * n * 3), gold: Math.round(FISH[i].v * n * 2 * priceMult()), skill: 'fischer' });
+    }
     S.tav.hour = hour; S.tav.offers = offers; bump();
   }
   function tavAccept(k) {
@@ -936,7 +967,9 @@ const G = (() => {
   }
   function tickTav() {
     const a = S.tav && S.tav.active; if (!a) return;
-    if (a.cnt >= a.n) { addXp(a.skill, a.xp); S.tav.active = null; bump(); if (REC) REC.tav = (REC.tav || 0) + 1; else hooks.tavern(a, true); return; }
+    if (a.cnt >= a.n) {
+      if (a.skill === 'fischer') { S.res.fisch.xp += a.xp; S.gold += a.gold || 0; S.stats.gold += a.gold || 0; } else addXp(a.skill, a.xp);
+      S.tav.active = null; bump(); if (REC) REC.tav = (REC.tav || 0) + 1; else hooks.tavern(a, true); return; }
     if (S.stats.played - a.start > a.mins * 60) { S.tav.active = null; bump(); if (!REC) hooks.tavern(a, false); }
   }
   /* ---------- Zunfthaus ---------- */
@@ -1095,7 +1128,7 @@ const G = (() => {
     if (!researched('lagerverwalter')) { S.chainRes = null; return; }
     if (S.goals.some(g => g.src)) cleanGoals();
     const managed = S.slots.filter((sl, i) => i > 0 && sl.managed);
-    const tavA = S.tav && S.tav.active, jumpOn = !!(tavA && S.tavJump);
+    const tavA = S.tav && S.tav.active, jumpOn = !!(tavA && tavA.type !== 'fish' && S.tavJump);
     if (!jumpOn && S.jumping) endJump();
     const urgent = managed.some(h => h.fin || h.block || !h.act) || (jumpOn && (!S.jumping || S.slots[0].fin || S.slots[0].block));
     mgrT += dt; if (mgrT < 1 && !urgent) return; mgrT = 0;
@@ -1103,7 +1136,7 @@ const G = (() => {
     const needs = [];
     const nf = Math.min(1, Math.max(0, set('nachfuell')));
     // 🍺 Taverne-Aufgabe: ganz oben, zählt neu Hergestelltes (nicht den Bestand), belegt keinen Platz
-    if (tavA && tavA.cnt < tavA.n) needs.push({ id: P(tavA.type) + tavA.i, q: tavA.n - tavA.cnt, goal: -2, area: 'any' });
+    if (tavA && tavA.type !== 'fish' && tavA.cnt < tavA.n) needs.push({ id: P(tavA.type) + tavA.i, q: tavA.n - tavA.cnt, goal: -2, area: 'any' });
     // 📋 Aufträge zuerst: fertige verschwinden aus der Liste (bleiben reserviert), einmalige eigene werden gelöscht
     S.goals.forEach(g => { if (g.wait && orderCount() < orderSlots()) { g.wait = false; bump(); } });
     let sh = goalShares();
@@ -1112,6 +1145,7 @@ const G = (() => {
     let oi = 0;
     S.goals.forEach((g, gi) => {
       if (!isOrder(g) || g.ready || g.wait) return;
+      if (isRes(g.id)) { const gn = goalN(g), have = sh.get(g) || 0; if (gn > 0 && have >= gn) { g.ready = true; bump(); return; } g.info = hallLv(resOf(g.id).key) ? 'kommt aus der ' + (g.id[0] === 'h' ? 'Holzhütte' : 'Fischerei') : 'braucht ' + (g.id[0] === 'h' ? 'die Holzhütte' : 'die Fischerei') + ' (Zwergenhalle)'; g.off = false; return; }
       const have = sh.get(g) || 0, gn = goalN(g);
       if (gn > 0 && have >= gn) { g.ready = true; bump(); return; }
       if (oi++ >= orderSlots()) { g.off = true; return; }
@@ -1169,7 +1203,7 @@ const G = (() => {
     const cap = capacity(), used = invCount(), buffer = Math.max(3, Math.ceil(cap * 0.05));
     const oreNeed = {};
     needs.forEach(nd => { for (const x in nd.D) if (x[0] === 'o' && !actReq(actOf(x))) oreNeed[x] = (oreNeed[x] || 0) + nd.D[x]; });
-    let other = 0; for (const x in S.inv) if (!(x in oreNeed)) other += S.inv[x];
+    let other = 0; for (const x in S.inv) if (!(x in oreNeed) && !isRes(x)) other += S.inv[x];
     const rawSpace = Math.max(0, cap - buffer - other);
     // erst Aufträge + Vorrat: sie bekommen den Platz, den sie brauchen; 💰 nur das, was danach übrig ist
     const hiOre = {};
@@ -1450,6 +1484,53 @@ const G = (() => {
     return 'Zutaten liegen im Lagerhaus (' + l.map(x => Math.round(S.lager[x]).toLocaleString('de-DE') + '× ' + item(x).name).join(', ') + ')' + (S.amFetch === false ? ' · Aus dem Lager holen ist aus' : '');
   }
   function waitWhyNd(nd) { const lh = lagerHint(nd.id, nd.q); return lh ? 'wartet – ' + lh : 'wartet auf Zutaten'; }
+  // Holzfäller / Fischer
+  const resCap = r => { const L = hallLv(RES[r].key); return L ? Math.round(200 * Math.pow(1.5, L - 1)) : 0; };
+  const resStock = r => { let n = 0; for (const id in S.inv) if (id[0] === RES[r].pre) n += S.inv[id]; return n; };
+  const resLv = r => hLevel((S.res && S.res[r] && S.res[r].xp) || 0).L;
+  function resPick(r) {
+    const R = RES[r], st = S.res[r], L = resLv(r);
+    if (st.sel != null && R.list[st.sel] && R.list[st.sel].lvl <= L) return st.sel;
+    let b = 0; R.list.forEach((x, i) => { if (x.lvl <= L) b = i; }); return b;
+  }
+  const resDur = (r, i) => RES[r].list[i].t / (set(RES[r].tempo) * set('tempo') * (1 + 0.01 * resLv(r)) * (1 + set('gebBonus') * (hallLv(RES[r].key) - 1)));
+  function tickRes(r, dt) {
+    if (!hallLv(RES[r].key)) return;
+    S.res = S.res || {}; const st = S.res[r] = S.res[r] || { xp: 0, prog: 0, sel: null };
+    if (resStock(r) >= resCap(r)) { st.full = true; return; }
+    st.full = false;
+    const i = resPick(r), d = resDur(r, i);
+    st.prog += dt;
+    while (st.prog >= d) {
+      st.prog -= d;
+      const id = RES[r].pre + i; if (!S.inv[id]) { S.inv[id] = 0; bump(); }
+      S.inv[id]++; if (S.seen[id] == null) { S.seen[id] = 0; bump(); } S.seen[id]++;
+      const L0 = resLv(r); st.xp += RES[r].list[i].xp; if (resLv(r) > L0) { bump(); if (!REC) hooks.resUp(r, resLv(r)); }
+      const ta = S.tav && S.tav.active; if (ta && ta.type === 'fish' && r === 'fisch' && ta.i === i) ta.cnt++;
+      if (resStock(r) >= resCap(r)) { st.prog = 0; break; }
+    }
+  }
+  // Proviant: Gehilfen essen Fisch aus der Fischerei → Bonus (Tempo ODER Gehilfen-EP)
+  const provOn = m => !!(S.prov && S.prov.fed && S.prov.mode === m);
+  function tickProv(dt) {
+    S.prov = S.prov || { mode: 'tempo', at: 0, sat: 0, fed: false };
+    const helpers = S.slots.length - 1;
+    if (!helpers || !hallLv('fischerei')) { S.prov.fed = false; return; }
+    S.prov.sat -= dt * helpers;
+    if (S.prov.sat <= 0) {
+      let fid = null; for (let i = 0; i < FISH.length; i++) if ((S.inv['p' + i] || 0) > 0) { fid = 'p' + i; break; }
+      if (fid) { S.inv[fid]--; if (S.inv[fid] <= 0) delete S.inv[fid]; S.prov.sat += 1200 * (1 + 0.25 * +fid.slice(1)); }
+      else S.prov.sat = 0;
+    }
+    const was = S.prov.fed; S.prov.fed = S.prov.sat > 0; if (was !== S.prov.fed) bump();
+  }
+  function provSwitch(mode) {
+    S.prov = S.prov || { mode: 'tempo', at: 0, sat: 0, fed: false };
+    if (S.prov.mode === mode) return '';
+    const wait = S.prov.at + set('provUmschaltH') * 3600000 - Date.now();
+    if (wait > 0) return 'Umschalten erst in ' + fmtTime(wait / 1000) + ' wieder möglich';
+    S.prov.mode = mode; S.prov.at = Date.now(); bump(); return '';
+  }
   function setSell(id) { if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter'; S.sellGoal = id ? { id } : null; bump(); return ''; }
   // Springer beenden: zurück zur vorherigen Arbeit bzw. Schichtplan
   function endJump() {
@@ -1471,6 +1552,7 @@ const G = (() => {
     S.work.t += dt;
     if (S.work.t >= 600) { const r = S.work.done * 3600 / S.work.t; S.work.rate = S.work.rate ? S.work.rate * 0.85 + r * 0.15 : r; S.work.t = 0; S.work.done = 0; }
     tickBuild(dt);
+    tickRes('holz', dt); tickRes('fisch', dt); tickProv(dt);
     tickTav();
     manager(dt);
     qSync();
@@ -1802,10 +1884,11 @@ const G = (() => {
     const p = pick(u.hacke + 1);
     add({ sec: 'werkzeug', key: 'hacke', title: 'Spitzhacke', cur: pick(u.hacke).n + ' (Tempo ×' + pick(u.hacke).mult.toFixed(2).replace('.', ',') + ')',
       next: p.n, eff: 'Tempo ×' + p.mult.toFixed(2).replace('.', ','), price: p.p, req: reqMet('bergbau', p.lvl, p.m) ? '' : reqText('bergbau', p.lvl, p.m),
-      smith: p.smith ? { id: p.smith[0], n: p.smith[1], req: reqMet('schmieden', p.lvl, p.m) ? '' : reqText('schmieden', p.lvl, p.m) } : null });
+      smith: p.smith ? { id: p.smith[0], n: p.smith[1], req: reqMet('schmieden', p.lvl, p.m) ? '' : reqText('schmieden', p.lvl, p.m) } : null,
+      mats: (w => w ? [M(w[0], w[1])] : [])(woodFor(p.lvl + (p.m || 0))) });
     const lt = u.lampe + 1, l = lamp(lt);
     add({ sec: 'werkzeug', key: 'lampe', title: 'Lampe', cur: lamp(u.lampe).n, next: l.n, eff: 'Öffnet ' + layerName(l.opens[0]) + ' & ' + layerName(l.opens[1]) + ' (' + ore(l.opens[0]).n + ', ' + ore(l.opens[1]).n + ')',
-      price: Math.round(l.p * (tal('ahnenlampe') ? 0.7 : 1)), req: reqMet('bergbau', l.lvl, l.m) ? '' : reqText('bergbau', l.lvl, l.m), mats: lt >= 2 ? [M('b1', 5 * Math.pow(2, lt - 1))] : [] });
+      price: Math.round(l.p * (tal('ahnenlampe') ? 0.7 : 1)), req: reqMet('bergbau', l.lvl, l.m) ? '' : reqText('bergbau', l.lvl, l.m), mats: (lt >= 2 ? [M('b1', 5 * Math.pow(2, lt - 1))] : []).concat((w => w ? [M(w[0], w[1])] : [])(woodFor(l.lvl + (l.m || 0), 2))) });
     // Ausrüstung
     const st = u.rucksack + 1, sa = sack(st);
     add({ sec: 'ausruestung', key: 'rucksack', title: 'Rucksack', cur: sack(u.rucksack).n + ' (' + sack(u.rucksack).cap + ' Plätze)', next: sa.n, eff: sa.cap + ' Plätze', price: sa.p, req: '',
@@ -1820,10 +1903,10 @@ const G = (() => {
     // Werkstatt
     const ot = u.ofen + 1, of = ofen(ot);
     add({ sec: 'werkstatt', key: 'ofen', title: 'Schmelzofen', cur: ofen(u.ofen).n, next: of.n, eff: 'Schmelzen ×' + of.mult.toFixed(2).replace('.', ','), price: of.p,
-      req: reqMet('schmelzen', of.lvl) ? '' : reqText('schmelzen', of.lvl), mats: [ot === 1 ? M('b0', 10) : M('b2', 5 * Math.pow(1.8, ot - 2))] });
+      req: reqMet('schmelzen', of.lvl) ? '' : reqText('schmelzen', of.lvl), mats: [ot === 1 ? M('b0', 10) : M('b2', 5 * Math.pow(1.8, ot - 2))].concat((w => w ? [M(w[0], w[1])] : [])(woodFor(of.lvl))) });
     const at = u.amboss + 1, am = amboss(at);
     add({ sec: 'werkstatt', key: 'amboss', title: 'Amboss', cur: amboss(u.amboss).n, next: am.n, eff: 'Schmieden ×' + am.mult.toFixed(2).replace('.', ','), price: am.p,
-      req: reqMet('schmieden', am.lvl) ? '' : reqText('schmieden', am.lvl), mats: [at === 1 ? M('b1', 10) : M('b2', 5 * Math.pow(1.8, at - 2))] });
+      req: reqMet('schmieden', am.lvl) ? '' : reqText('schmieden', am.lvl), mats: [at === 1 ? M('b1', 10) : M('b2', 5 * Math.pow(1.8, at - 2))].concat((w => w ? [M(w[0], w[1])] : [])(woodFor(am.lvl))) });
     // Handel & Helfer
     const tt = u.transport + 1, tc = trans(u.transport), tn = trans(tt);
     const perTxt = t => '1 Stück alle ' + fmtSec(t.iv / t.amt);
@@ -2000,6 +2083,7 @@ const G = (() => {
     const s = EQ_SLOTS.find(x => x[0] === slot), o = ore(EQ_ORE(t));
     const mats = [M('b' + o.i, s[3] * (1 + 0.2 * t))];
     if (t >= 1) mats.push(M('w' + EQ_ORE(t - 1), 3));
+    const wd = woodFor(o.lvl + (o.m || 0), 0.5); if (wd) mats.push(M(wd[0], wd[1]));
     return { name: eqName(slot, t), mats, req: reqMet('schmieden', o.lvl, o.m) ? '' : reqText('schmieden', o.lvl, o.m), lamp: lampOk(o.i) ? '' : 'bessere Lampe' };
   }
   let _eq = { s: null, v: -1, r: null };
@@ -2160,7 +2244,7 @@ const G = (() => {
   }
 
   return {
-    setSell, findFree, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, WOOD, FISH, RES, isRes, resCap, resStock, resLv, resPick, resDur, provOn, provSwitch, findFree, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,

@@ -20,7 +20,7 @@
   }
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const dot = it => `<span class="dot ${it.kind}" style="--c:${it.c}"></span>`;
-  const skillName = id => G.SKILLS.find(s => s.id === id).n;
+  const skillName = id => id === 'fischer' ? 'Fischer' : (G.SKILLS.find(s => s.id === id) || { n: id }).n;
   const skillIcon = id => G.SKILLS.find(s => s.id === id).icon;
   function actText(a, du) {
     if (!a) return du ? 'hast nichts zu tun' : 'hat nichts zu tun';
@@ -204,7 +204,7 @@
   const KIND_TITLE = { ore: 'Erze', bar: 'Barren', ware: 'Waren' };
   function vRucksack() {
     const s = S();
-    const all = new Set(Object.keys(s.inv).concat(Object.keys(s.seen).filter(id => 'obw'.includes(id[0]))));
+    const all = new Set(Object.keys(s.inv).filter(id => !G.isRes(id)).concat(Object.keys(s.seen).filter(id => 'obw'.includes(id[0]))));
     const ids = [...all].sort((a, b) => (KIND_ORDER[G.item(a).kind] - KIND_ORDER[G.item(b).kind]) || (+a.slice(1) - +b.slice(1)));
     let h = `<div class="card">
       <div class="row"><div class="grow"><h3>Rucksack</h3><div class="muted"><span data-k="sack"></span> Plätze belegt</div></div></div>
@@ -515,6 +515,11 @@
     prestigeStufe: ['Prestige ab Bergbau', 'Ab dieser Bergbau-Stufe ist Prestige möglich (1 Siegel).'],
     prestigeSchritt: ['Prestige: Stufen je Siegel', 'Je so viele weitere Bergbau-Stufen gibt es 1 Siegel mehr.'],
     umschulVerlust: ['Umschulung: Verlust', 'Anteil der Siegel, der bei einer Umschulung verloren geht (0,25 = 25 %).'],
+    holzTempo: ['Holzfäller: Tempo', 'Tempo-Faktor für den Holzfäller (1 = normal).'],
+    fischTempo: ['Fischer: Tempo', 'Tempo-Faktor für den Fischer (1 = normal).'],
+    gebBonus: ['Holzhütte/Fischerei: Bonus je Stufe', 'Tempo je Gebäudestufe ab Stufe 2 (0,05 = +5 %).'],
+    provBonus: ['Proviant: Bonus', 'Bonus für satte Gehilfen – Tempo oder Gehilfen-EP (0,10 = +10 %).'],
+    provUmschaltH: ['Proviant: Umschalten (Std)', 'So viele Stunden muss man zwischen zwei Umschaltungen warten.'],
     fasJe: ['Fassung: Bonus je Sockel', 'Bonus auf den Grundwert eines Teils je Sockel mit Wunschstein (0,10 = +10 %).'],
     fasKomplett: ['Fassung: Bonus komplett', 'Zusätzlicher Bonus, wenn alle Wunsch-Sockel passen (0,10 = +10 %).'],
     transMin: ['Transport: Mindestdauer (s)', 'Jede Fahrt dauert mindestens so lange. Schnelle Gespanne nehmen dafür mehr Stück pro Fahrt mit – die Leistung pro Minute bleibt gleich.'],
@@ -743,6 +748,9 @@
       case 'mgrinfo': { const m = s.mgrInfo; if (!m) return ''; const b = Object.entries(m.budget || {}).map(([x, n]) => G.item(x).name + ' ' + fmt(s.inv[x] || 0) + '/' + fmt(n)); return `🎒 Platz ${fmt(G.invCount())} / ${fmt(G.capacity())}` + (b.length ? ' · Budget: ' + b.join(' · ') : ''); }
       case 'ginfo': { const g = s.goals[+b]; return g ? g.info || '' : ''; }
       case 'cutinfo': return s.cutInfo || '';
+      case 'resstock': return fmt(G.resStock(b)) + ' / ' + fmt(G.resCap(b));
+      case 'resact': { const st = s.res && s.res[b]; if (!st) return ''; if (st.full) return '⏸️ Vorrat voll – Pause'; const i = G.resPick(b); return G.RES[b].verb + ' ' + G.RES[b].list[i].n + ' · alle ' + G.fmtTime(G.resDur(b, i)); }
+      case 'provinfo': { const p = s.prov; const n = s.slots.length - 1; if (!n) return 'Noch keine Gehilfen.'; return p && p.fed ? '✓ ' + n + ' Gehilfen satt – Bonus aktiv' : '✗ kein Fisch im Vorrat – kein Bonus'; }
       case 'tavinfo': return s.tavInfo || '';
       case 'sellinfo': return s.sellGoal ? s.sellGoal.info || '' : '';
       case 'have': return '× ' + fmt(s.inv[b] || 0);
@@ -778,6 +786,7 @@
       case 'research': { const c = s.research.run.find(x => x.key === b); return c ? c.t / c.dur : 0; }
       case 'build': { const c = s.build; return c ? c.t / c.dur : 0; }
       case 'lagervol': return G.lagerCap() ? G.lagerUsed() / G.lagerCap() : 0;
+      case 'resprog': { const st = s.res && s.res[b]; if (!st || st.full) return 0; return Math.min(1, st.prog / G.resDur(b, G.resPick(b))); }
       case 'amtrip': { const t = s.amTrip; return t ? t.t / t.dur : 0; }
       case 'tav': { const a = s.tav.active; return a ? a.cnt / a.n : 0; }
       case 'goal': { const g = s.goals[+b]; const n = g ? G.goalN(g) : 0; return n ? G.goalHave(g) / n : g ? 1 : 0; }
@@ -1280,6 +1289,7 @@
   }
 
   const DEST = { haendler: 'zum Händler', koenig: 'zum König', halle: 'zur Zwergenhalle', lager: 'zum Lagerhaus' };
+  G.hooks.resUp = (r, L) => toast((r === 'holz' ? '🪓 Holzfäller' : '🎣 Fischer') + ' erreicht Stufe ' + L, 'gold');
   G.hooks.built = k => { const h = G.HALL.find(x => x.key === k); banner(h.icon, h.n + ' Stufe ' + G.hallLv(k) + '!', 'Fertig gebaut'); };
   G.hooks.tavern = (a, ok) => toast(ok ? `🍺 Taverne-Aufgabe geschafft: +${fmt(a.xp)} EP ${skillName(a.skill)}` : '🍺 Taverne-Aufgabe nicht geschafft – Zeit abgelaufen', ok ? 'gold' : '');
   /* ---------- Zwergenhalle (Tab) ---------- */
@@ -1308,9 +1318,31 @@
       if (hb.key === 'lager' && L) h += lagerCard();
       if (hb.key === 'taverne' && L) h += tavCard();
       if (hb.key === 'zunft' && L) h += `<div class="card"><div class="stat"><span>🏛️ Zunftsiegel</span><b class="goldtxt" data-k="siegel"></b></div><div class="muted small">1 Siegel pro erfülltem Tagesauftrag, 2 extra für die Bonustruhe. Damit änderst du den Großauftrag (Aufträge-Tab). ${G.dailyCount()} Tagesaufträge am Tag.</div></div>`;
+      if ((hb.key === 'holz' || hb.key === 'fischerei') && L) h += resCard(hb.key === 'holz' ? 'holz' : 'fisch');
       if (hb.key === 'bibliothek' && L) h += `<div class="card muted small">📚 ${G.resLanes()} Forschungen gleichzeitig. Die fortgeschrittenen Forschungen findest du beim Händler unter 📜 Forschung.</div>`;
     });
     return h;
+  }
+  function resCard(r) {
+    const s = S(), R = G.RES[r], st = (s.res && s.res[r]) || { xp: 0, sel: null }, L = G.resLv(r), i = G.resPick(r);
+    let h = `<div class="card"><div class="row"><b class="grow">${r === 'holz' ? '🪓' : '🎣'} ${R.worker} · Stufe ${L}</b><span class="num small" data-k="resstock:${r}"></span></div>
+      <div class="muted small" data-k="resact:${r}"></div>
+      <div class="bar small" style="margin:6px 0"><div class="fill" data-p="resprog:${r}"></div></div>
+      <div class="muted small">Arbeitet ununterbrochen, auch offline. Jede eigene Stufe +1 % Tempo. Vorrat voll = Pause. Holz und Fisch brauchen keinen Rucksackplatz.</div>
+      <div class="btns" style="margin-top:8px"><button class="lock ${st.sel == null ? 'on okbox' : ''}" data-a="ressel" data-r="${r}" data-i="">⭐ beste</button>`;
+    R.list.forEach((x, k) => { const ok = x.lvl <= L; h += `<button class="lock ${st.sel === k ? 'on okbox' : ''}" ${ok ? `data-a="ressel" data-r="${r}" data-i="${k}"` : 'style="opacity:.4"'}>${esc(x.n)}${ok ? '' : ' 🔒' + x.lvl}</button>`; });
+    h += `</div><div style="margin-top:8px">`;
+    R.list.forEach((x, k) => { const id = R.pre + k; if (!(s.inv[id] > 0) && s.seen[id] == null) return;
+      h += `<div class="item">${dot(G.item(id))}<div class="grow">${esc(x.n)} <span class="goldtxt num">× ${fmt(s.inv[id] || 0)}</span><div class="muted small">${fmt(x.v * G.priceMult())} Gold pro Stück</div></div>
+        <button class="lock ${s.fsell[id] ? 'on' : ''}" data-a="fsell" data-id="${id}">${s.fsell[id] ? '💰 mit' : '💰'}</button></div>`; });
+    h += `</div>`;
+    if (r === 'fisch') {
+      const p = s.prov || { mode: 'tempo', at: 0 }, wait = p.at + G.set('provUmschaltH') * 3600000 - Date.now(), bon = Math.round(G.set('provBonus') * 100);
+      h += `<div style="margin-top:10px"><b>🍲 Proviant</b><div class="muted small" data-k="provinfo"></div>
+        <div class="btns" style="margin-top:6px"><button class="btn tiny ${p.mode === 'tempo' ? 'gold' : 'ghost'}" data-a="prov" data-m="tempo">⚡ +${bon} % Tempo</button><button class="btn tiny ${p.mode === 'ep' ? 'gold' : 'ghost'}" data-a="prov" data-m="ep">📚 +${bon} % Gehilfen-EP</button></div>
+        <div class="muted small" style="margin-top:4px">${wait > 0 ? 'Umschalten wieder in ' + G.fmtTime(wait / 1000) : 'Umschalten möglich (danach ' + G.set('provUmschaltH') + ' Std gesperrt)'}</div></div>`;
+    }
+    return h + `</div>`;
   }
   function lagerCard() {
     const s = S();
@@ -1345,7 +1377,7 @@
     if (!a && !(s.tav.offers || []).length) h += `<div class="muted small">Gerade keine Angebote – zur vollen Stunde kommen neue.</div>`;
     return h + `</div>`;
   }
-  const tavName = o => o.type === 'mine' ? G.ore(o.i).n + ' abbauen' : G.item(G.P(o.type) + o.i).name + (o.type === 'smelt' ? ' schmelzen' : ' schmieden');
+  const tavName = o => o.type === 'fish' ? G.FISH[o.i].n + ' fangen (Fischer)' : o.type === 'mine' ? G.ore(o.i).n + ' abbauen' : G.item(G.P(o.type) + o.i).name + (o.type === 'smelt' ? ' schmelzen' : ' schmieden');
 
   /* ---------- Kaufen = Gang zum Händler ---------- */
   function purchase(key, viaSmith) {
@@ -1688,6 +1720,8 @@
       case 'gkeep': gemKeepModal(d.id); break;
       case 'gksave': { const n = Math.max(0, parseInt($('#minval').value, 10) || 0); s.gemKeep = s.gemKeep || {}; s.gemKeep[d.id] = n; G.bump(); closeModal(); toast('💎 Behält ' + fmt(n) + ' – der Rest wird verkauft'); break; }
       case 'gkclear': { if (s.gemKeep) delete s.gemKeep[d.id]; G.bump(); closeModal(); break; }
+      case 'ressel': { s.res = s.res || {}; s.res[d.r] = s.res[d.r] || { xp: 0, prog: 0, sel: null }; s.res[d.r].sel = d.i === '' ? null : +d.i; s.res[d.r].prog = 0; G.bump(); break; }
+      case 'prov': { const r = G.provSwitch(d.m); toastR(r, '🍲 Proviant: ' + (d.m === 'tempo' ? 'Tempo' : 'Gehilfen-EP')); break; }
       case 'autocut': s.autoCut = !s.autoCut; G.bump(); break;
       case 'cutsel': s.cutSel = s.cutSel || {}; s.cutSel[d.id] = !s.cutSel[d.id]; G.bump(); break;
       case 'gadd': { const n = Math.max(1, parseInt($('#minval').value, 10) || 1); const r = G.addGoal(d.id, n, GP_ONCE); if (r === 'wait') { closeModal(); toast('⏳ Auf die Warteliste gesetzt'); } else if (r) toast(esc(r), 'warn'); else closeModal(); break; }
