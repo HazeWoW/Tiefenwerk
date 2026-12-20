@@ -1609,7 +1609,7 @@
       <g transform="translate(${SX},${SURF - 80})"><circle r="10" fill="none" stroke="#8a6a3e" stroke-width="3"/><g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="4s" repeatCount="indefinite"/><line x1="-10" y1="0" x2="10" y2="0" stroke="#8a6a3e" stroke-width="2"/><line x1="0" y1="-10" x2="0" y2="10" stroke="#8a6a3e" stroke-width="2"/></g></g></g>
       <rect x="${SX - 9}" y="${SURF - 22}" width="18" height="${H - SURF - 10}" fill="#0b0705"/>
       <rect x="${SX - 11}" y="${SURF - 22}" width="3" height="${H - SURF - 10}" fill="#5b3a1e"/><rect x="${SX + 8}" y="${SURF - 22}" width="3" height="${H - SURF - 10}" fill="#5b3a1e"/>
-      <g><animateTransform attributeName="transform" type="translate" values="0,0;0,${66 + best * LH};0,0" dur="9s" repeatCount="indefinite"/>
+      <g><animateTransform attributeName="transform" type="translate" values="0,0;0,${66 + best * LH};0,${66 + best * LH};0,0;0,0" keyTimes="0;0.42;0.54;0.96;1" dur="25s" repeatCount="indefinite"/>
         <line x1="${SX}" y1="${SURF - 80}" x2="${SX}" y2="${SURF - 10}" stroke="#aaa" stroke-width="1"/>
         <rect x="${SX - 7}" y="${SURF - 10}" width="14" height="12" fill="#8a6a3e" stroke="#3a2a14"/><rect x="${SX - 5}" y="${SURF - 14}" width="10" height="5" fill="${G.ore(best).c}"/></g>`;
     // Werkstatt
@@ -1620,30 +1620,60 @@
       <circle cx="${SX - 50}" cy="${wy + 36}" r="9" fill="#8a8f96" stroke="#3a3d40" stroke-width="2"><animateTransform attributeName="transform" type="rotate" from="0 ${SX - 50} ${wy + 36}" to="360 ${SX - 50} ${wy + 36}" dur="2s" repeatCount="indefinite"/></circle>
       ${label(14, wy + 16, 'Werkstatt')}</g>`;
     shop.forEach(([nm, me, t, bl], k) => { const x = 130 + k * 32; g += dwarf(x, wy + 37, me, !!bl, t === 'mine' ? 'mine' : 'ham') + `<text x="${x}" y="${wy + 14}" text-anchor="middle" font-size="7.5" fill="#f3dcb5">${esc(nm)}</text>`; });
-    // Sohlen als Stollen
+    // Sohlen als Stollen – jede Sohle sieht etwas anders aus (fest je Sohle), tiefer = dunkler
+    const rnd = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
     for (let i = 0; i < nL; i++) {
-      const o = G.ore(i), y = SURF + 66 + i * LH, open = i <= best, sel = OVSEL === i, ty = y + 26, th = 40;
-      g += `<g data-a="ovl" data-i="${i}" style="cursor:pointer">`;
-      // Erzadern im Fels
-      for (let k = 0; k < 6; k++) { const vx = 20 + ((i * 53 + k * 61) % (SX - 60)), vy = y + 6 + ((k * 29 + i * 11) % 14) + (k % 2 ? th + 26 : 0);
-        g += `<path d="M${vx},${vy} l7,-3 l6,4 l-5,4 l-8,-1Z" fill="${o.c}" opacity="${open ? .85 : .35}" stroke="#0006" stroke-width=".6"/>`; }
+      const o = G.ore(i), y = SURF + 66 + i * LH, open = i <= best, sel = OVSEL === i;
+      const dark = Math.min(0.72, i * 0.055);
+      const x0 = 10 + Math.round(rnd(i, 1) * 46), ty = y + 22 + Math.round(rnd(i, 2) * 10), th = 32 + Math.round(rnd(i, 3) * 14);
+      const slope = Math.round((rnd(i, 4) - 0.5) * 10), x1 = SX - 12, fl = ty + th, fl0 = fl + slope;   // Boden links (fl0) bis rechts (fl)
+      const roof = Math.floor(rnd(i, 5) * 3);
+      g += `<g data-a="ovl" data-i="${i}" style="cursor:pointer"><rect x="0" y="${y}" width="${SX - 9}" height="${LH}" fill="#000" opacity="${dark}"/>`;
+      const nv = 4 + Math.floor(rnd(i, 6) * 5);
+      for (let k = 0; k < nv; k++) { const vx = 14 + rnd(i, 10 + k) * (SX - 50), vy = y + 4 + rnd(i, 30 + k) * (LH - 10), sz = 0.7 + rnd(i, 50 + k) * 0.9;
+        if (vy > ty - 4 && vy < fl + 4 && vx > x0 - 6) continue;
+        g += `<path transform="translate(${vx},${vy}) scale(${sz})" d="M0,0 l7,-3 l6,4 l-5,4 l-8,-1Z" fill="${o.c}" opacity="${open ? .9 : .3}" stroke="#0006" stroke-width=".6"/>`; }
       if (open) {
-        g += `<path d="M10,${ty + th} V${ty + 8} Q10,${ty} 20,${ty} H${SX - 12} V${ty + th}Z" fill="url(#ovTun)" stroke="${sel ? '#e9b64b' : '#0d0805'}" stroke-width="${sel ? 2 : 1.5}"/>
-          <rect x="10" y="${ty + th - 4}" width="${SX - 22}" height="4" fill="#0d0805"/>
-          <line x1="14" y1="${ty + th - 6}" x2="${SX - 14}" y2="${ty + th - 6}" stroke="#6b6460" stroke-width="1.2"/>`;
-        for (let bx = 26; bx < SX - 20; bx += 58) g += `<rect x="${bx}" y="${ty + 2}" width="4" height="${th - 6}" fill="#5b3a1e"/><rect x="${bx - 6}" y="${ty}" width="16" height="4" fill="#6a4423"/>`;
-        const lx = SX - 48;
-        g += `<circle cx="${lx}" cy="${ty + 12}" r="22" fill="url(#ovLamp)"><animate attributeName="opacity" values="1;.6;1" dur="${1.4 + i % 3 * .3}s" repeatCount="indefinite"/></circle>
-          <rect x="${lx - 3}" y="${ty + 7}" width="6" height="8" rx="1.5" fill="#ffcc66" stroke="#3a2a1c"/>
-          <g transform="translate(${SX - 90},${ty + th - 10})"><rect x="-9" y="-7" width="18" height="8" fill="#5a4330" stroke="#2a1a10"/><rect x="-7" y="-10" width="14" height="4" fill="${o.c}"/><circle cx="-5" cy="2" r="2" fill="#222"/><circle cx="5" cy="2" r="2" fill="#222"/></g>`;
+        let top;
+        if (roof === 0) top = `M${x0},${fl0} V${ty + 10} Q${x0},${ty} ${x0 + 12},${ty} H${x1}`;
+        else if (roof === 1) top = `M${x0},${fl0} V${ty + 6} L${x0 + 8},${ty} H${x0 + (x1 - x0) * .45} L${x0 + (x1 - x0) * .55},${ty + 4} H${x1}`;
+        else { top = `M${x0},${fl0} V${ty + 8}`; for (let xx = x0; xx < x1; xx += 14) top += ` L${xx + 7},${ty + (rnd(i, 70 + xx) * 6 | 0)} L${xx + 14},${ty + 2}`; }
+        const path = `${top} V${fl} L${x0},${fl0}Z`;
+        g += `<path d="${path}" fill="url(#ovTun)" stroke="${sel ? '#e9b64b' : '#0d0805'}" stroke-width="${sel ? 2 : 1.5}"/>
+          <path d="${path}" fill="#000" opacity="${dark * 0.8}"/>
+          <path d="M${x0},${fl0} L${x1},${fl}" stroke="#0d0805" stroke-width="4"/>
+          <path d="M${x0 + 4},${fl0 - 3} L${x1 - 2},${fl - 3}" stroke="#6b6460" stroke-width="1.1" opacity="${1 - dark * .6}"/>`;
+        if (roof === 2) for (let k = 0; k < 3; k++) { const sx = x0 + 30 + rnd(i, 90 + k) * (x1 - x0 - 60); g += `<path d="M${sx},${ty + 1} l3,${6 + rnd(i, 95 + k) * 6} l3,${-6 - rnd(i, 95 + k) * 6}Z" fill="#3a2a1d"/>`; }
+        const gap = 40 + Math.round(rnd(i, 7) * 34), tilt = Math.floor(rnd(i, 8) * 4);
+        let n = 0;
+        for (let bx = x0 + 14 + Math.round(rnd(i, 9) * 10); bx < x1 - 12; bx += gap, n++) {
+          const fy = fl0 + (fl - fl0) * ((bx - x0) / (x1 - x0)), rot = n === tilt ? (rnd(i, 11) > .5 ? 7 : -7) : 0;
+          g += `<g transform="rotate(${rot} ${bx + 2} ${fy})"><rect x="${bx}" y="${ty + 3}" width="4" height="${fy - ty - 5}" fill="#5b3a1e"/><rect x="${bx - 6}" y="${ty + 1}" width="16" height="4" fill="#6a4423"/></g>`;
+        }
+        const lx = x0 + 50 + rnd(i, 12) * (x1 - x0 - 90), floorAt = x => fl0 + (fl - fl0) * ((x - x0) / (x1 - x0));
+        g += `<circle cx="${lx}" cy="${ty + 12}" r="${22 + dark * 14}" fill="url(#ovLamp)"><animate attributeName="opacity" values="1;.6;1" dur="${1.4 + i % 3 * .3}s" repeatCount="indefinite"/></circle>
+          <rect x="${lx - 3}" y="${ty + 7}" width="6" height="8" rx="1.5" fill="#ffcc66" stroke="#3a2a1c"/>`;
+        const cx = x0 + 70 + rnd(i, 13) * (x1 - x0 - 110), cy = floorAt(cx) - 6;
+        g += `<g transform="translate(${cx},${cy})"><rect x="-9" y="-7" width="18" height="8" fill="#5a4330" stroke="#2a1a10"/><rect x="-7" y="-10" width="14" height="4" fill="${o.c}"/><circle cx="-5" cy="2" r="2" fill="#222"/><circle cx="5" cy="2" r="2" fill="#222"/></g>`;
+        // Kleinigkeiten (1–2 je Sohle)
+        const ex = [Math.floor(rnd(i, 14) * 6), Math.floor(rnd(i, 15) * 8)];
+        ex.forEach((e, k) => {
+          const ex_x = x0 + 20 + rnd(i, 16 + k) * (x1 - x0 - 50), ef = floorAt(ex_x);
+          if (e === 0) g += `<path d="M${ex_x - 12},${ty} V${ty - 12} Q${ex_x},${ty - 20} ${ex_x + 12},${ty - 12} V${ty}Z" fill="#1a110b" stroke="#0d0805"/>`;                     // Nische
+          else if (e === 1) g += `<g stroke="#8a6a3e" stroke-width="1.5"><line x1="${ex_x}" y1="${ty + 2}" x2="${ex_x}" y2="${ef}"/><line x1="${ex_x + 7}" y1="${ty + 2}" x2="${ex_x + 7}" y2="${ef}"/>${[6, 13, 20, 27].map(d => `<line x1="${ex_x}" y1="${ty + d}" x2="${ex_x + 7}" y2="${ty + d}"/>`).join('')}</g>`; // Leiter
+          else if (e === 2) g += `<rect x="${ex_x}" y="${ef - 9}" width="9" height="9" fill="#8a6a3e" stroke="#3a2a14"/><rect x="${ex_x + 9}" y="${ef - 6}" width="7" height="6" fill="#7a5a34" stroke="#3a2a14"/>`; // Kisten
+          else if (e === 3) g += `<ellipse cx="${ex_x}" cy="${ef - 1}" rx="10" ry="2" fill="#2b5c7a" opacity=".7"/>`;                                                          // Pfütze
+          else if (e === 4) g += `<path d="M${ex_x},${ef} l3,-7 l3,7Z M${ex_x + 8},${ef} l2,-5 l2,5Z" fill="#4a3a2c"/>`;                                                       // Tropfsteine
+          else if (e === 5) g += `<g fill="#c9b07a"><circle cx="${ex_x}" cy="${ef - 3}" r="2.5"/><circle cx="${ex_x + 5}" cy="${ef - 2}" r="2"/></g><g fill="#6be0b0" opacity=".6"><circle cx="${ex_x}" cy="${ef - 4}" r="1"/></g>`; // Pilze
+        });
+        (where[i] || []).forEach(([nm, me, bl], k) => { const x = x0 + 26 + k * 38; g += dwarf(x, floorAt(x) - 11, me, !!bl, 'mine') + `<text x="${x}" y="${ty + 9}" text-anchor="middle" font-size="7.5" fill="#f3dcb5">${esc(nm)}</text>`; });
       } else {
-        g += `<path d="M10,${ty + th} V${ty + 8} Q10,${ty} 20,${ty} H70 L60,${ty + th}Z" fill="#0d0805" stroke="#1a110b"/>
-          <path d="M40,${ty + th} l10,-14 l12,4 l8,10Z M58,${ty + th} l8,-10 l10,6 l4,4Z" fill="#4a3a2c"/>`;
+        g += `<path d="M${x1},${fl} V${ty + 8} H${x1 - 40} L${x1 - 52},${fl}Z" fill="#0d0805" stroke="#1a110b"/>
+          <path d="M${x1 - 60},${fl} l10,-14 l12,4 l8,10Z M${x1 - 40},${fl} l8,-10 l10,6 l4,4Z" fill="#4a3a2c"/>`;
       }
-      g += label(14, y + 16, G.layerName(i) + ' · ' + (i + 1) * 40 + ' m · ' + o.n, open ? '#f3dcb5' : '#9c8a70');
-      if (!open) g += label(84, ty + 26, '🔒 ' + (G.actReq({ type: 'mine', i }) || ''), '#ff8a80');
-      (where[i] || []).forEach(([nm, me, bl], k) => { const x = 44 + k * 40; g += dwarf(x, ty + th - 11, me, !!bl, 'mine') + `<text x="${x}" y="${ty + 9}" text-anchor="middle" font-size="7.5" fill="#f3dcb5">${esc(nm)}</text>`; });
-      g += `<rect x="${SX - 12}" y="${ty + th - 4}" width="12" height="4" fill="#5b3a1e"/></g>`;
+      g += label(14, y + 14, G.layerName(i) + ' · ' + (i + 1) * 40 + ' m · ' + o.n, open ? '#f3dcb5' : '#9c8a70');
+      if (!open) g += label(14, ty + 26, '🔒 ' + (G.actReq({ type: 'mine', i }) || ''), '#ff8a80');
+      g += `<rect x="${SX - 12}" y="${fl - 4}" width="12" height="4" fill="#5b3a1e"/></g>`;
     }
     const way = (t, nm, me, row) => { if (!t) return; const p = Math.min(1, t.t / t.dur), q = p < .5 ? p * 2 : 2 - p * 2, x = 20 + q * 270 + row * 6;
       g += dwarf(x, SURF - 4, me, false, null) + label(x, SURF + 9 + row * 10, nm + ' → ' + ({ haendler: 'Händler', koenig: 'König', halle: 'Halle', lager: 'Lager' }[t.dest || 'koenig'] || ''), '#fff', 'middle'); };

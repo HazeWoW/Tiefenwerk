@@ -1,5 +1,5 @@
 /* Offline-Speicher. Bei jedem Update die Versionsnummer erhöhen. */
-const CACHE = 'tiefenwerk-1.8.2';
+const CACHE = 'tiefenwerk-1.8.3';
 const FILES = ['./', 'index.html', 'style.css', 'game.js', 'ui.js', 'manifest.json',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
@@ -13,7 +13,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request).then(r => {
+    // no-cache: am Browser-Zwischenspeicher (GitHub: bis 10 min) vorbei beim Server nachfragen
+    fetch(new URL(e.request.url).origin === self.location.origin ? e.request.url : e.request, { cache: 'no-cache' }).then(r => {
       const copy = r.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return r;
