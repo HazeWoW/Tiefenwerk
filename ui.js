@@ -895,9 +895,15 @@
   };
   G.hooks.lost = f => toast(`🧰 Truhe voll – <b>${esc(f.n)}</b> verloren!`, 'find');
   G.hooks.queueDone = () => toast('✓ Schichtplan erledigt – du ruhst dich aus');
-  G.hooks.research = k => {
+  // Name einer Forschung – normale Liste oder Bibliothek (adv_…); nie abstürzen
+  const resLabel = k => {
     const r = G.RESEARCH.find(x => x.key === k);
-    banner('📜', `${esc(r.n)} erforscht!`, 'Neue Funktion freigeschaltet');
+    if (r) return r.n;
+    if (k && k.startsWith('adv_')) { const a = G.ADV.find(x => x.key === k.slice(4)); if (a) return a.n + ' (Stufe ' + G.advLv(a.key) + ')'; }
+    return 'Forschung';
+  };
+  G.hooks.research = k => {
+    banner('📜', `${esc(resLabel(k))} erforscht!`, String(k).startsWith('adv_') ? 'Bibliothek-Forschung abgeschlossen' : 'Neue Funktion freigeschaltet');
   };
   G.hooks.mastery = (id, L) => {
     banner('🏅', `${esc(G.item(id).name)}: Meisterschaft ${L}!`, 'Meilenstein erreicht');
@@ -1743,7 +1749,7 @@
     if (r.qdone) h += `<div class="card">✓ Dein Schichtplan wurde erledigt.</div>`;
     if (r.built) { const hb = G.HALL.find(x => x.key === r.built); h += `<div class="card">${hb.icon} ${esc(hb.n)} fertig gebaut.</div>`; }
     if (r.tav) h += `<div class="card">🍺 ${r.tav} Taverne-Aufgabe${r.tav > 1 ? 'n' : ''} geschafft.</div>`;
-    if (r.research) { const rr = G.RESEARCH.find(x => x.key === r.research); h += `<div class="card">📜 Forschung abgeschlossen: <b>${esc(rr.n)}</b></div>`; }
+    if (r.research) h += `<div class="card">📜 Forschung abgeschlossen: <b>${esc(resLabel(r.research))}</b></div>`;
     if (ms.length) {
       h += `<div class="card">`;
       ms.forEach(([id, L]) => { h += `<div class="stat"><span>🏅 ${esc(G.item(id).name)}</span><span class="goldtxt">Meisterschaft ${L}</span></div>`; });
