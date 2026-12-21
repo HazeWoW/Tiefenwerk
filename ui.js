@@ -364,6 +364,14 @@
     return h;
   }
 
+  // Auftragsmeister-Reihenfolge: Nummer + ▲▼ (gemeinsam für Tagesaufträge und Großauftrag-Posten)
+  function amBadge(kind, k) {
+    if (!G.researched('auftragsmeister')) return '';
+    const p = G.amPos(kind, k); if (!p) return '';
+    const s = S(), V = (s.goals || []).find(g => g.src === kind && g.ref === k && (kind === 'order' ? g.date === s.orders.date : g.week === s.weekly.week));
+    return `<div class="row small" style="gap:6px;margin:3px 0 1px"><span class="amnr ${V ? 'on' : ''}">👑 ${p.n}.</span><span class="muted">${V ? (V.ready && kind === 'order' ? 'fertig – wird abgegeben' : 'in Arbeit') : 'wartet'}</span>
+      <button class="btn tiny ghost" data-a="amup" data-q="${p.key}" ${p.n === 1 ? 'disabled' : ''}>▲</button><button class="btn tiny ghost" data-a="amdn" data-q="${p.key}" ${p.n === p.of ? 'disabled' : ''}>▼</button></div>`;
+  }
   function weeklyCard() {
     const s = S(), W = s.weekly; if (!W) return '';
     const zf = 1 + 0.05 * s.up.zunft;
@@ -374,7 +382,7 @@
       const it = G.item(w.id);
       const old = G.bestOre() - it.i >= 2;
       h += `<div class="item" style="display:block">
-        <div class="row">${dot(it)}<div class="grow"><b>${fmt(w.n)}× ${esc(it.name)}</b>${old ? ' <span class="oldtag">Altbestand</span>' : ''}
+        <div class="row">${dot(it)}<div class="grow"><b>${fmt(w.n)}× ${esc(it.name)}</b>${amBadge('week', k)}${old ? ' <span class="oldtag">Altbestand</span>' : ''}
           <div class="muted small">geliefert: <span class="num" data-k="wk:${k}"></span> · lieferbar: <span data-k="wl:${k}"></span><span data-k="wp:${k}"></span></div></div>
           ${w.got >= w.n ? '<span class="check">✓</span>' : W.done ? '' : `${G.researched('lagerverwalter') ? `<button class="lock ${G.findLink('week', k) >= 0 ? 'on' : ''}" data-a="glink" data-kind="week" data-r="${k}">📦</button> ` : ''}<button class="btn gold tiny" data-a="wdeliver" data-w="${k}" data-wl="${k}">Liefern</button>`}</div>
         <div class="bar small" style="margin-top:6px"><div class="fill" data-p="wk:${k}"></div></div></div>`;
@@ -439,7 +447,7 @@
     o.list.forEach((x, k) => {
       const it = G.item(x.id);
       h += `<div class="card order ${x.done ? 'done' : ''}">
-        <div class="row">${dot(it)}<div class="grow"><b>${x.n}× ${esc(it.name)}</b>${x.old ? ' <span class="oldtag">Altbestand</span>' : ''}
+        <div class="row">${dot(it)}<div class="grow"><b>${x.n}× ${esc(it.name)}</b>${amBadge('order', k)}${x.old ? ' <span class="oldtag">Altbestand</span>' : ''}
         <div class="muted small">Belohnung: ${x.gold ? `<span class="goldtxt">${fmt(x.gold * zf)} Gold</span> · ` : ''}${fmt(x.xp * zf)} EP ${skillName(x.skill)}${x.mult ? ' (×' + String(x.mult).replace('.', ',') + ')' : ''} · 💎 Fund für die Truhe</div></div></div>`;
       if (x.done) h += `<div class="check" style="margin-top:8px">✓ Erledigt</div>`;
       else {
@@ -523,6 +531,7 @@
     provUmschaltH: ['Proviant: Umschalten (Std)', 'So viele Stunden muss man zwischen zwei Umschaltungen warten.'],
     fasJe: ['Fassung: Bonus je Sockel', 'Bonus auf den Grundwert eines Teils je Sockel mit Wunschstein (0,10 = +10 %).'],
     fasKomplett: ['Fassung: Bonus komplett', 'Zusätzlicher Bonus, wenn alle Wunsch-Sockel passen (0,10 = +10 %).'],
+    amGleich: ['Auftragsmeister: gleichzeitig', 'So viele Tagesaufträge/Großauftrag-Posten nimmt der Auftragsmeister gleichzeitig an. Den nächsten erst, wenn ein Tagesauftrag fertig gesammelt bzw. ein Großauftrag-Posten komplett geliefert ist.'],
     transMin: ['Transport: Mindestdauer (s)', 'Jede Fahrt dauert mindestens so lange. Schnelle Gespanne nehmen dafür mehr Stück pro Fahrt mit – die Leistung pro Minute bleibt gleich.'],
     wochenStunden: ['Großauftrag (Std)', 'So viele Stunden Produktion soll ein Großauftrag dauern – nach deiner gemessenen Leistung (alle Zwerge zusammen).'],
     tagMinMin: ['Tagesauftrag min. (Min)', 'Kleinste Dauer eines Tagesauftrags in Minuten Produktion.'],
@@ -1842,6 +1851,8 @@
       case 'eqsock': gemModal(d.slot, +d.s); break;
       case 'eqput': { const r = G.eqSocket(d.slot, +d.s, d.id); if (r) toast(esc(r), 'warn'); else { toast('💍 Eingesetzt'); equipModal(); } break; }
       case 'wdeliver': { const r = G.startDelivery('week', +d.w); toastR(r, '🚶 Ware unterwegs zum König'); break; }
+      case 'amup': G.amMove(d.q, -1); break;
+      case 'amdn': G.amMove(d.q, 1); break;
       case 'wam': if (s.weekly) { s.weekly.am = !s.weekly.am; G.bump(); } break;
       case 'amfetch': s.amFetch = s.amFetch === false; G.bump(); break;
       case 'amdaily': s.amDaily = !s.amDaily; G.bump(); toast(s.amDaily ? '👑 Neue Tagesaufträge kommen automatisch in die Lagerliste' : '👑 Tagesaufträge wieder per Hand'); break;

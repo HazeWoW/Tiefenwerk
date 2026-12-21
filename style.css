@@ -306,3 +306,5 @@ h2.fold .arrow { width: 14px; font-size: 14px; color: var(--muted); }
 /* 1.5.8 */
 .grab { width: 40px; height: 5px; border-radius: 3px; background: #6b5a44; margin: -6px auto 10px; }
 .sheet { touch-action: pan-y; will-change: transform; }
+
+.amnr{font-weight:700;color:#9c8a70}.amnr.on{color:#e9b64b}

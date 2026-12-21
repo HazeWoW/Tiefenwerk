@@ -30,6 +30,7 @@ const DEFAULTS = {
   provUmschaltH: 24,   // Proviant: so viele Stunden zwischen zwei Umschaltungen
   fasJe: 0.10,        // Fassung: Bonus auf den Grundwert je passendem Sockel
   fasKomplett: 0.10,  // Fassung: zusätzlicher Bonus, wenn alle Sockel passen
+  amGleich: 1,         // Auftragsmeister: so viele Tagesaufträge/Großauftrag-Posten gleichzeitig in Arbeit
   transMin: 2,         // Transport: jede Fahrt dauert mindestens so viele Sekunden (dafür mehr Stück pro Fahrt)
   prestigeStufe: 90,   // Ahnenerbe: ab dieser Bergbau-Stufe möglich (1 Siegel)
   prestigeSchritt: 10, // je so viele weitere Stufen +1 Siegel
@@ -43,7 +44,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.8.4';
+  const VERSION = '1.8.5';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -1069,14 +1070,24 @@ const G = (() => {
     if (S.goals.some(g => g.src)) cleanGoals();
     // neue Aufträge automatisch unten in die Liste (solange Plätze frei sind)
     const addLink = (kind, k) => {
-      if (findLink(kind, k) >= 0 || orderCount() >= orderSlots()) return;
+      if (findLink(kind, k) >= 0 || orderCount() >= orderSlots()) return false;
       const id = kind === 'order' ? S.orders.list[k].id : S.weekly.list[k].id;
       const g = { id, n: 0, src: kind, ref: k };
       if (kind === 'order') g.date = S.orders.date; else g.week = S.weekly.week;
-      if (goalAlive(g)) { S.goals.push(g); bump(); }
+      if (goalAlive(g)) { S.goals.push(g); bump(); return true; }
+      return false;
     };
-    if (S.amDaily && S.orders) S.orders.list.forEach((o, k) => { if (!o.done) addLink('order', k); });
-    if (S.weekly && S.weekly.am && !S.weekly.done) S.weekly.list.forEach((w, k) => { if (w.got < w.n) addLink('week', k); });
+    // nacheinander: nur so viele gleichzeitig, wie eingestellt – in der festgelegten Reihenfolge.
+    // Tagesauftrag zählt, bis er fertig gesammelt ist; Großauftrag-Posten, bis er komplett geliefert ist.
+    const lim = Math.max(1, Math.round(set('amGleich')));
+    const V = amVisible();
+    let act = 0;
+    V.forEach(e => { const i = findLink(e.kind, e.k); if (i >= 0 && (e.kind === 'week' || !S.goals[i].ready)) act++; });
+    for (const e of V) {
+      if (act >= lim) break;
+      if (findLink(e.kind, e.k) >= 0) continue;
+      if (addLink(e.kind, e.k)) act++; else break;
+    }
     // Bestellungen mit „automatisch kaufen“: sobald Material + Gold da sind, zum Händler
     if (!S.amTrip) {
       const refs = [...new Set(S.goals.filter(g => g.src === 'shop' && g.auto).map(g => g.ref))];
@@ -1689,6 +1700,35 @@ const G = (() => {
     bump(); return c;
   }
   function shopReady(key) { const e = shopEntry(key); return !!(e && !e.maxed && (e.mats || []).every(([id, n]) => (S.inv[id] || 0) >= n)); }
+  // Auftragsmeister-Reihenfolge: eine gemeinsame Liste aus Tagesaufträgen und Großauftrag-Posten
+  function amQueue() {
+    if (!Array.isArray(S.amOrd)) S.amOrd = [];
+    const cur = [];
+    if (S.orders) S.orders.list.forEach((o, k) => cur.push('o:' + S.orders.date + ':' + k));
+    if (S.weekly && !S.weekly.done) S.weekly.list.forEach((w, k) => cur.push('w:' + S.weekly.week + ':' + k));
+    const q = S.amOrd.filter(x => cur.includes(x));
+    cur.forEach(x => {
+      if (q.includes(x)) return;
+      if (x[0] === 'o') { let p = -1; q.forEach((y, i) => { if (y[0] === 'o') p = i; }); q.splice(p + 1, 0, x); }   // neue Tagesaufträge vor die Großauftrag-Posten
+      else q.push(x);
+    });
+    S.amOrd = q;
+    return q;
+  }
+  // offene Einträge, die der Auftragsmeister übernimmt (in Reihenfolge)
+  function amVisible() {
+    return amQueue().map(x => { const p = x.split(':'); return { key: x, kind: p[0] === 'o' ? 'order' : 'week', k: +p[p.length - 1] }; }).filter(e => {
+      if (e.kind === 'order') { const o = S.orders.list[e.k]; return !!(S.amDaily && o && !o.done); }
+      const w = S.weekly.list[e.k]; return !!(S.weekly.am && !S.weekly.done && w && w.got < w.n);
+    });
+  }
+  function amPos(kind, k) { const V = amVisible(); const i = V.findIndex(e => e.kind === kind && e.k === k); return i < 0 ? null : { n: i + 1, of: V.length, key: V[i].key }; }
+  function amMove(key, dir) {
+    const V = amVisible(), i = V.findIndex(e => e.key === key), j = i + dir;
+    if (i < 0 || j < 0 || j >= V.length) return;
+    const q = amQueue(), a = q.indexOf(V[i].key), b = q.indexOf(V[j].key);
+    q[a] = V[j].key; q[b] = V[i].key; bump();
+  }
   const findLink = (kind, k) => S.goals.findIndex(g => g.src === kind && g.ref === k && (kind === 'order' ? g.date === S.orders.date : g.week === S.weekly.week));
   function linkGoal(kind, k) {
     if (!researched('lagerverwalter')) return 'Braucht Forschung Lagerverwalter';
@@ -2244,7 +2284,7 @@ const G = (() => {
   }
 
   return {
-    setSell, WOOD, FISH, RES, isRes, resCap, resStock, resLv, resPick, resDur, provOn, provSwitch, findFree, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, amPos, amMove, WOOD, FISH, RES, isRes, resCap, resStock, resLv, resPick, resDur, provOn, provSwitch, findFree, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
