@@ -522,7 +522,7 @@
     schleifAnstieg: ['Schleifzeit-Anstieg (×)', 'Faktor je höherem Stein. 1,28 = Herz des Berges dauert ca. 12 min.'],
     schleifEPBedarf: ['EP-Bedarf Schleifen', 'Anteil der normalen EP, die Schleifen pro Stufe braucht (0,05 = ein Zwanzigstel). Gehilfen bekommen beim Schleifen entsprechend mehr eigene EP.'],
     prestigeStufe: ['Prestige ab Bergbau', 'Ab dieser Bergbau-Stufe ist Prestige möglich (1 Siegel).'],
-    prestigeSchritt: ['Prestige: Stufen je Siegel', 'Je so viele weitere Bergbau-Stufen gibt es 1 Siegel mehr.'],
+    prestigeEP: ['Prestige: EP je Siegel (×)', 'Jedes weitere Siegel kostet so viele Bergbau-EP wie der Weg bis zur Prestige-Stufe × diesem Faktor (1 = gleich viel, 2 = doppelt so viel).'],
     umschulVerlust: ['Umschulung: Verlust', 'Anteil der Siegel, der bei einer Umschulung verloren geht (0,25 = 25 %).'],
     holzTempo: ['Holzfäller: Tempo', 'Tempo-Faktor für den Holzfäller (1 = normal).'],
     fischTempo: ['Fischer: Tempo', 'Tempo-Faktor für den Fischer (1 = normal).'],
@@ -588,7 +588,8 @@
       <div class="stat"><span>Ahnensiegel</span><b class="goldtxt">${A.siegel}</b></div>
       <div class="stat"><span>Durchläufe</span><b>${A.runs}</b></div>
       <div class="stat"><span>Ausgegeben</span><b>${G.spentAll()}</b></div>
-      <div class="muted small" style="margin-top:6px">Prestige ab Bergbau ${pt.need}: 1 Siegel, dann +1 je ${Math.max(1, G.set('prestigeSchritt') - G.tal('tiefeehre'))} weitere Stufen (Meisterstufen zählen mit). Zurückgesetzt wird alles außer Statistik, Sammelbuch, Wochenauswertung, Einstellungen, Talenten und geschützter Ausrüstung.</div>`;
+      <div class="muted small" style="margin-top:6px">Prestige ab Bergbau ${pt.need}: 1 Siegel, dann +1 je ${fmt(G.nextSigEP().per)} weitere Bergbau-EP. Zurückgesetzt wird alles außer Statistik, Sammelbuch, Wochenauswertung, Einstellungen, Talenten und geschützter Ausrüstung.</div>`;
+    { const ns = G.nextSigEP(); h += `<div class="stat" style="margin-top:6px"><span>${ns.first ? 'Bis zum ersten Siegel' : 'Bis zum nächsten Siegel'}</span><b>${fmt(Math.ceil(ns.left))} EP</b></div>${ns.first ? '' : `<div class="bar small"><div class="fill" style="width:${(ns.pct * 100).toFixed(1)}%"></div></div>`}`; }
     if (pt.ok) h += `<div style="margin-top:8px">Jetzt würdest du <b class="goldtxt">${pt.total} Siegel</b> bekommen<div class="muted small">${pt.parts.map(p => esc(p[0]) + ': +' + p[1]).join(' · ')}</div></div>
       <button class="btn gold big" style="margin-top:8px;width:100%" data-a="prest">⚱️ Prestige…</button>`;
     else h += `<div class="muted" style="margin-top:8px">🔒 Prestige ab Bergbau ${pt.need} (du: ${pt.L})</div>`;

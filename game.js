@@ -33,7 +33,8 @@ const DEFAULTS = {
   amGleich: 1,         // Auftragsmeister: so viele Tagesaufträge/Großauftrag-Posten gleichzeitig in Arbeit
   transMin: 2,         // Transport: jede Fahrt dauert mindestens so viele Sekunden (dafür mehr Stück pro Fahrt)
   prestigeStufe: 90,   // Ahnenerbe: ab dieser Bergbau-Stufe möglich (1 Siegel)
-  prestigeSchritt: 10, // je so viele weitere Stufen +1 Siegel
+  prestigeSchritt: 10, // (alt, nicht mehr benutzt)
+  prestigeEP: 1,       // Ahnenerbe: jedes weitere Siegel kostet so viele EP wie der Weg bis zur Prestige-Stufe × diesem Faktor
   umschulVerlust: 0.25, // Umschulung: dieser Anteil der Siegel geht verloren
   wochenStunden: 15, // Großauftrag: so viele Stunden Produktion (nach gemessener Leistung)
   tagMinMin: 20, tagMinMax: 30, // Tagesauftrag: Minuten Produktion
@@ -44,7 +45,7 @@ const DEFAULTS = {
 /* ========== ENDE HIER ANPASSEN ========== */
 
 const G = (() => {
-  const VERSION = '1.8.5';
+  const VERSION = '1.8.6';
   const SAVE_KEY = 'tiefenwerk_save_v1';
 
   const SKILLS = [
@@ -1396,14 +1397,14 @@ const G = (() => {
   const hasFach = (h, c) => !h.fach || h.fach === 'all' || h.fach === c || (fach2On(h) && h.fach2 === c);
   /* ---------- ⚱️ Ahnenerbe: Prestige & Talentbaum ---------- */
   const TALENTS = [
-    { key: 'wurzel', path: 'R', tier: 0, max: 1, cost: 1, n: 'Erbe der Ahnen', d: 'Öffnet den Talentbaum. Danach wählst du einen Pfad.' },
+    { key: 'wurzel', path: 'R', tier: 0, max: 1, cost: 0, n: 'Erbe der Ahnen', d: 'Kommt mit dem ersten Ahnenerbe von selbst. Öffnet den Talentbaum, und jeder Durchlauf startet mit 5.000 Gold.' },
     { key: 'ahnenhacke', path: 'A', tier: 1, max: 3, cost: 1, n: 'Ahnenhacke', d: '+8 % Abbautempo je Rang' },
     { key: 'erbwissen', path: 'A', tier: 1, max: 3, cost: 1, n: 'Erbwissen', d: '+10 % alle EP je Rang' },
     { key: 'startbeutel', path: 'A', tier: 2, max: 2, cost: 2, n: 'Startbeutel', d: 'Start mit 10.000 Gold (Rang 2: 50.000)' },
     { key: 'altwissen', path: 'A', tier: 2, max: 1, cost: 2, n: 'Altes Wissen', d: 'Forschungen 25 % schneller' },
     { key: 'ahnenlampe', path: 'A', tier: 3, max: 1, cost: 3, n: 'Ahnenlampe', d: 'Lampen (neue Sohlen) 30 % günstiger' },
     { key: 'ahnenpfad', path: 'A', tier: 4, max: 1, cost: 5, n: '⭐ Ahnenpfad', d: 'Bergbau-EP ×1,5 bis Stufe 90' },
-    { key: 'tiefeehre', path: 'B', tier: 1, max: 2, cost: 1, n: 'Tiefe Ehre', d: '+1 Siegel schon alle 9 Stufen (Rang 2: alle 8)' },
+    { key: 'tiefeehre', path: 'B', tier: 1, max: 2, cost: 1, n: 'Tiefe Ehre', d: 'Jedes weitere Siegel braucht 10 % weniger Bergbau-EP (Rang 2: 20 %)' },
     { key: 'meisterzeichen', path: 'B', tier: 1, max: 1, cost: 1, n: 'Meisterzeichen', d: '+1 Siegel je anderer Fähigkeit ab Stufe 90' },
     { key: 'wochenehre', path: 'B', tier: 2, max: 1, cost: 2, n: 'Wochenehre', d: '+1 Siegel je fertigem Großauftrag im Durchlauf (max. 3)' },
     { key: 'sammlerglueck', path: 'B', tier: 2, max: 1, cost: 2, n: 'Sammlerglück', d: '+1 Siegel je 10 neuen Sammelbuch-Einträgen im Durchlauf' },
@@ -1423,8 +1424,9 @@ const G = (() => {
   function ahnPoints() {
     const pl = set('prestigeStufe'), L = totalLvlOf('bergbau'), parts = [];
     if (L < pl) return { total: 0, parts, ok: false, need: pl, L };
-    const step = Math.max(1, set('prestigeSchritt') - tal('tiefeehre'));
-    let p = 1 + Math.floor((L - pl) / step); parts.push(['Bergbau ' + L, p]);
+    const ep = sigEP(), base = epAtLvl(pl), xp = S.xp.bergbau || 0;
+    const extra = Math.floor(Math.max(0, xp - base) / ep);
+    let p = 1 + extra; parts.push(['Bergbau ' + L, p]);
     if (tal('meisterzeichen')) { const n = SKILLS.filter(x => x.id !== 'bergbau' && totalLvlOf(x.id) >= 90).length; if (n) { p += n; parts.push(['Meisterzeichen', n]); } }
     if (tal('wochenehre')) { const n = Math.min(3, S.ahn.run.weeks || 0); if (n) { p += n; parts.push(['Wochenehre', n]); } }
     if (tal('sammlerglueck')) { const n = Math.floor(Math.max(0, seenCount() - (S.ahn.run.seen0 || 0)) / 10); if (n) { p += n; parts.push(['Sammlerglück', n]); } }
@@ -1432,10 +1434,20 @@ const G = (() => {
     if (tal('ahnenkrone')) { const q = Math.floor(p * 1.25); parts.push(['Ahnenkrone ×1,25', q - p]); p = q; }
     return { total: p, parts, ok: true, need: pl, L };
   }
+  // EP, ab denen die Prestige-Stufe erreicht ist, und EP je weiterem Siegel
+  function epAtLvl(L) { return XP_TABLE[Math.min(99, Math.max(1, L))] * set('epBedarf'); }
+  function sigEP() { return Math.max(1, epAtLvl(set('prestigeStufe')) * Math.max(0.01, set('prestigeEP')) * (1 - 0.1 * tal('tiefeehre'))); }
+  function nextSigEP() {
+    const base = epAtLvl(set('prestigeStufe')), xp = S.xp.bergbau || 0, ep = sigEP();
+    if (xp < base) return { left: base - xp, per: ep, first: true };
+    const done = Math.floor((xp - base) / ep);
+    return { left: base + (done + 1) * ep - xp, per: ep, first: false, pct: ((xp - base) - done * ep) / ep };
+  }
   function talentState(key) {
     const t = TALENTS.find(x => x.key === key), r = tal(key);
     let why = '';
     if (r >= t.max) why = 'max';
+    else if (t.path === 'R' && !S.ahn.runs) why = 'Kommt mit dem ersten Ahnenerbe';
     else if (t.path !== 'R' && !tal('wurzel')) why = 'Braucht „Erbe der Ahnen“';
     else if ((t.path === 'A' || t.path === 'B') && S.ahn.path && S.ahn.path !== t.path) why = 'Anderer Pfad gewählt';
     else if ((t.path === 'A' || t.path === 'B') && spentIn(t.path) < TIER_NEED[t.tier]) why = 'Braucht ' + TIER_NEED[t.tier] + ' Siegel in diesem Pfad';
@@ -1468,13 +1480,14 @@ const G = (() => {
       if (chosen || A.perm[slot]) eq[slot] = S.equip[slot];
     });
     A.history.push({ at: Date.now(), siegel: pt.total, berg: pt.L, path: A.path });
-    A.siegel += pt.total; A.runs++;
+    A.siegel += pt.total; A.runs++; A.tal.wurzel = 1; A.wurzelFree = true;
     const old = S, N = fresh();
     N.ahn = A; N.stats = old.stats; N.seen = old.seen; N.weekHist = old.weekHist; N.settings = old.settings; N.ui = old.ui; N.intro = true;
     N.ahn.run = { weeks: 0, seen0: Object.keys(old.seen).length };
     for (const s in eq) N.equip[s] = eq[s];
     S = N;   // Meisterschaft fängt neu an (Sammelbuch-Zahlen bleiben)
     if (tal('startbeutel')) S.gold = tal('startbeutel') >= 2 ? 50000 : 10000;
+    if (tal('wurzel')) S.gold += 5000;
     for (let i = 0; i < tal('erbgehilfe'); i++) { S.up.gehilfen++; S.slots.push({ hx: { abbau: 0, schmelzen: 0, schmieden: 0 }, name: helperName(S.up.gehilfen - 1), act: { type: 'mine', i: 0 }, prog: 0, block: '', follow: true, einsatz: 'frei' }); }
     if (tal('ahnenhalle')) S.research.done.zwergenhalle = true;
     S.last = Date.now(); migrate(); checkOrders(); save(); bump();
@@ -2276,6 +2289,12 @@ const G = (() => {
     applyRecipes();
     EQ_SLOTS.forEach(([slot]) => { const e = S.equip && S.equip[slot]; if (e && e.t >= 0 && (!e.fas || e.fas.length < baseSockets(e.t))) { genFas(e); S.eqv++; } });
     if (S.amDaily === undefined) S.amDaily = !!researched('auftragsmeister');
+    // 1.8.6: „Erbe der Ahnen“ kostenlos – bezahltes Siegel zurück, nach dem ersten Ahnenerbe automatisch
+    if (S.ahn && !S.ahn.wurzelFree) {
+      if (S.ahn.tal.wurzel) S.ahn.siegel += 1;
+      else if (S.ahn.runs > 0) S.ahn.tal.wurzel = 1;
+      S.ahn.wurzelFree = !!(S.ahn.tal.wurzel || S.ahn.runs > 0);
+    }
     S.slots.forEach((sl, i) => { if (i > 0 && !sl.einsatz) sl.einsatz = sl.managed ? 'alles' : 'frei'; });
     if (S.research.cur) { S.research.run.push(S.research.cur); S.research.cur = null; }   // alte Forschung übernehmen
     if (S.slotGrant === undefined) S.slotGrant = Math.max(0, S.goals.filter(g => isOrder(g)).length - 2);   // Übergang auf zwei Listen
@@ -2284,7 +2303,7 @@ const G = (() => {
   }
 
   return {
-    setSell, amPos, amMove, WOOD, FISH, RES, isRes, resCap, resStock, resLv, resPick, resDur, provOn, provSwitch, findFree, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
+    setSell, nextSigEP, amPos, amMove, WOOD, FISH, RES, isRes, resCap, resStock, resLv, resPick, resDur, provOn, provSwitch, findFree, transTrip, fasInfo, fasReroll, fasCost, bundState, BUNDS, baseSockets, TALENTS, tal, ahnPoints, talentState, learnTalent, respec, prestige, spentIn, spentAll, amTripText, fach2On, hasFach, totalLvl, szOf, BIG, goalShares, goalHave, goalLabel, reservedFor, slotCheck, waitSlots, waitCount, workRate, workSec, HALL, ADV, hallEntry, hallLv, lagerCap, lagerUsed, startLager, tavOffers, tavAccept, dailyCount, modCost, weekMod, resLanes, advLv,
     VERSION, DEFAULTS, SKILLS, FINDS, FIND_BY, XP_TABLE, HELPER_N,
     init, update, save, load, reset, exportCode, importCode, tick, simulate,
     get S() { return S; }, get rev() { return rev; }, bump, hooks, set,
